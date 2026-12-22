@@ -12,43 +12,79 @@ import id.cekiphone.app.data.IPhoneSpecsRepository
 import id.cekiphone.app.data.InspectionRecord
 import id.cekiphone.app.data.ScoreCalculator
 import id.cekiphone.app.data.ScoreResult
+import id.cekiphone.app.data.SettingsRepository
+import id.cekiphone.app.data.ThemeMode
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class ChecklistFilter(val label: String) {
   ALL("Semua"),
-  UNCHECKED("Belum dicek"),
+  UNCHECKED("Belum Dicek"),
   ISSUE("Bermasalah"),
   SAFE("Aman"),
 }
 
 data class ActiveUnitInfo(
+  val modelId: String = "",
   val unitName: String = "",
   val storage: String = "128 GB",
+  val color: String = "",
   val offerPrice: String = "",
+  val sellerName: String = "",
+  val imei: String = "",
+  val serialNumber: String = "",
+  val batteryHealth: String = "",
+  val batteryCycles: String = "",
   val notes: String = "",
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
   private val specsRepo = IPhoneSpecsRepository(application)
   private val historyRepo = HistoryRepository(application)
+  private val settingsRepo = SettingsRepository(application)
 
   val specs: List<IPhoneSpec> = specsRepo.loadSpecs()
+  private val specsById: Map<String, IPhoneSpec> = specs.associateBy { it.id }
 
-  private val _unitInfo = MutableStateFlow(ActiveUnitInfo())
+  val themeMode: StateFlow<ThemeMode> = settingsRepo.themeMode.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.Eagerly,
+    initialValue = ThemeMode.LIGHT,
+  )
+
+  val maskSensitiveByDefault: StateFlow<Boolean> = settingsRepo.maskSensitiveByDefault.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.Eagerly,
+    initialValue = true,
+  )
+
+  private val defaultModel = specs.firstOrNull { it.id == "iphone-13" } ?: specs.lastOrNull()
+
+  private val _unitInfo = MutableStateFlow(
+    ActiveUnitInfo(
+      modelId = defaultModel?.id.orEmpty(),
+      unitName = defaultModel?.name.orEmpty(),
+    ),
+  )
   val unitInfo: StateFlow<ActiveUnitInfo> = _unitInfo.asStateFlow()
+
+  private val _selectedModel = MutableStateFlow<IPhoneSpec?>(defaultModel)
+  val selectedModel: StateFlow<IPhoneSpec?> = _selectedModel.asStateFlow()
 
   private val _statuses = MutableStateFlow<Map<String, CheckStatus>>(
     ChecklistCatalog.items.associate { it.id to CheckStatus.UNCHECKED },
   )
   val statuses: StateFlow<Map<String, CheckStatus>> = _statuses.asStateFlow()
+
+  private val _itemNotes = MutableStateFlow<Map<String, String>>(emptyMap())
+  val itemNotes: StateFlow<Map<String, String>> = _itemNotes.asStateFlow()
 
   private val _filter = MutableStateFlow(ChecklistFilter.ALL)
   val filter: StateFlow<ChecklistFilter> = _filter.asStateFlow()
@@ -61,13 +97,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   private val _showOfflineBanner = MutableStateFlow(true)
   val showOfflineBanner: StateFlow<Boolean> = _showOfflineBanner.asStateFlow()
 
-  val scoreResult: StateFlow<ScoreResult> = _statuses
-    .map { ScoreCalculator.evaluate(it) }
-    .stateIn(
-      scope = viewModelScope,
-      started = SharingStarted.WhileSubscribed(5_000),
-      initialValue = ScoreCalculator.evaluate(_statuses.value),
-    )
+  val scoreResult: StateFlow<ScoreResult> = combine(_statuses, _selectedModel) { statuses, model ->
+    ScoreCalculator.evaluate(statuses, model = model)
+  }.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(5_000),
+    initialValue = ScoreCalculator.evaluate(_statuses.value, model = _selectedModel.value),
+  )
 
   private val _history = MutableStateFlow<List<InspectionRecord>>(emptyList())
   val history: StateFlow<List<InspectionRecord>> = _history.asStateFlow()
@@ -91,6 +127,39 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun findModelById(id: String): IPhoneSpec? = specsById[id]
+
+  fun setThemeMode(mode: ThemeMode) {
+    viewModelScope.launch { settingsRepo.setThemeMode(mode) }
+  }
+
+  fun cycleThemeMode() {
+    val next = when (themeMode.value) {
+      ThemeMode.LIGHT -> ThemeMode.DARK
+      ThemeMode.DARK -> ThemeMode.SYSTEM
+      ThemeMode.SYSTEM -> ThemeMode.LIGHT
+    }
+    setThemeMode(next)
+    _message.value = "Tema: ${next.label}"
+  }
+
+  fun setMaskSensitiveByDefault(enabled: Boolean) {
+    viewModelScope.launch { settingsRepo.setMaskSensitiveByDefault(enabled) }
+  }
+
+  fun selectModel(spec: IPhoneSpec) {
+    _selectedModel.value = spec
+    _unitInfo.update { current ->
+      val updatedCycles = if (spec.hasCycleCount) current.batteryCycles else ""
+      current.copy(
+        modelId = spec.id,
+        unitName = spec.name,
+        batteryCycles = updatedCycles,
+      )
+    }
+    _message.value = "Model dipilih: ${spec.name} (item tidak relevan disembunyikan)"
+  }
+
   fun dismissOfflineBanner() {
     _showOfflineBanner.value = false
   }
@@ -98,6 +167,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
   fun setItemStatus(itemId: String, status: CheckStatus) {
     _statuses.update { current ->
       current.toMutableMap().apply { put(itemId, status) }
+    }
+  }
+
+  fun setItemNote(itemId: String, note: String) {
+    _itemNotes.update { current ->
+      current.toMutableMap().apply {
+        if (note.isEmpty()) remove(itemId) else put(itemId, note)
+      }
     }
   }
 
@@ -119,62 +196,81 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     _expandedCategories.value = emptySet()
   }
 
-  fun updateUnitName(value: String) {
-    _unitInfo.update { it.copy(unitName = value) }
-  }
-
-  fun updateStorage(value: String) {
-    _unitInfo.update { it.copy(storage = value) }
-  }
-
-  fun updateOfferPrice(value: String) {
-    _unitInfo.update { it.copy(offerPrice = value) }
-  }
-
-  fun updateNotes(value: String) {
-    _unitInfo.update { it.copy(notes = value) }
+  fun updateUnitInfo(transform: (ActiveUnitInfo) -> ActiveUnitInfo) {
+    _unitInfo.update(transform)
   }
 
   fun resetChecklist() {
+    val model = _selectedModel.value
     _statuses.value = ChecklistCatalog.items.associate { it.id to CheckStatus.UNCHECKED }
-    _unitInfo.value = ActiveUnitInfo()
+    _itemNotes.value = emptyMap()
+    _unitInfo.value = ActiveUnitInfo(
+      modelId = model?.id.orEmpty(),
+      unitName = model?.name.orEmpty(),
+    )
     _filter.value = ChecklistFilter.ALL
     _expandedCategories.value = setOf(CheckCategory.SECURITY, CheckCategory.UNIT_DATA)
     _message.value = "Checklist direset untuk unit baru."
   }
 
-  fun saveCurrentInspection() {
-    val result = ScoreCalculator.evaluate(_statuses.value)
+  fun buildActiveRecord(): InspectionRecord {
+    val model = _selectedModel.value
+    val result = ScoreCalculator.evaluate(_statuses.value, model = model)
     val info = _unitInfo.value
-    val name = info.unitName.trim().ifBlank { "iPhone Bekas #${_history.value.size + 1}" }
-    val record = InspectionRecord(
+    val name = info.unitName.trim().ifBlank { model?.name ?: "iPhone Bekas #${_history.value.size + 1}" }
+    return InspectionRecord(
       id = UUID.randomUUID().toString(),
       timestampMillis = System.currentTimeMillis(),
+      modelId = model?.id ?: info.modelId,
       unitName = name,
       storage = info.storage.trim().ifBlank { "-" },
+      color = info.color.trim(),
       offerPrice = info.offerPrice.trim(),
+      sellerName = info.sellerName.trim(),
+      imei = info.imei.trim(),
+      serialNumber = info.serialNumber.trim(),
+      batteryHealth = info.batteryHealth.trim(),
+      batteryCycles = info.batteryCycles.trim(),
       notes = info.notes.trim(),
       score = result.score,
       verdictName = result.verdict.name,
       statuses = _statuses.value.toMap(),
+      itemNotes = _itemNotes.value.toMap(),
     )
+  }
+
+  fun saveCurrentInspection() {
+    val record = buildActiveRecord()
+    val result = ScoreCalculator.evaluate(record.statuses, model = _selectedModel.value)
     val updated = listOf(record) + _history.value
     _history.value = updated
     viewModelScope.launch {
       historyRepo.saveAll(updated)
     }
-    _message.value = "Disimpan ke Riwayat: $name (${result.verdict.title})"
+    _message.value = "Disimpan ke Riwayat: ${record.unitName} (${result.verdict.title})"
   }
 
   fun loadInspection(record: InspectionRecord) {
     val merged = ChecklistCatalog.items.associate { item ->
       item.id to (record.statuses[item.id] ?: CheckStatus.UNCHECKED)
     }
+    val model = specsById[record.modelId]
+    if (model != null) {
+      _selectedModel.value = model
+    }
     _statuses.value = merged
+    _itemNotes.value = record.itemNotes
     _unitInfo.value = ActiveUnitInfo(
+      modelId = record.modelId,
       unitName = record.unitName,
       storage = record.storage,
+      color = record.color,
       offerPrice = record.offerPrice,
+      sellerName = record.sellerName,
+      imei = record.imei,
+      serialNumber = record.serialNumber,
+      batteryHealth = record.batteryHealth,
+      batteryCycles = record.batteryCycles,
       notes = record.notes,
     )
     _expandedCategories.value = setOf(CheckCategory.SECURITY, CheckCategory.UNIT_DATA)
@@ -208,6 +304,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     if (_compareLeftId.value == specId) return
     _compareRightId.value = specId
     _message.value = "Ditambahkan ke tab Banding."
+  }
+
+  fun showMessage(text: String) {
+    _message.value = text
   }
 
   fun clearMessage() {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,34 +23,38 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.PermDeviceInformation
 import androidx.compose.material.icons.rounded.PhoneIphone
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,42 +80,65 @@ import id.cekiphone.app.data.CheckStatus
 import id.cekiphone.app.data.ChecklistCatalog
 import id.cekiphone.app.data.IPhoneSpec
 import id.cekiphone.app.data.ScoreResult
+import id.cekiphone.app.data.ThemeMode
+import id.cekiphone.app.ui.components.ModelPickerDialog
 import id.cekiphone.app.ui.components.PillTag
 import id.cekiphone.app.ui.components.VerdictBadge
 import id.cekiphone.app.ui.theme.AppTheme
 
 @Composable
 fun ChecklistScreen(
+  selectedModel: IPhoneSpec?,
   unitInfo: ActiveUnitInfo,
   statuses: Map<String, CheckStatus>,
+  itemNotes: Map<String, String>,
   filter: ChecklistFilter,
   expandedCategories: Set<CheckCategory>,
   showOfflineBanner: Boolean,
   scoreResult: ScoreResult,
   specs: List<IPhoneSpec>,
+  themeMode: ThemeMode,
+  onCycleTheme: () -> Unit,
+  onSelectModel: (IPhoneSpec) -> Unit,
   onDismissBanner: () -> Unit,
   onStatusChange: (String, CheckStatus) -> Unit,
+  onItemNoteChange: (String, String) -> Unit,
   onFilterChange: (ChecklistFilter) -> Unit,
   onToggleCategory: (CheckCategory) -> Unit,
   onExpandAll: () -> Unit,
   onCollapseAll: () -> Unit,
-  onUpdateUnitName: (String) -> Unit,
-  onUpdateStorage: (String) -> Unit,
-  onUpdateOfferPrice: (String) -> Unit,
-  onUpdateNotes: (String) -> Unit,
+  onUpdateUnitInfo: ((ActiveUnitInfo) -> ActiveUnitInfo) -> Unit,
   onReset: () -> Unit,
   onOpenResult: () -> Unit,
 ) {
   var showResetDialog by remember { mutableStateOf(false) }
   var showUnitForm by remember { mutableStateOf(false) }
-  val grouped = remember { ChecklistCatalog.groupedByCategory() }
-  val allExpanded = expandedCategories.size == CheckCategory.entries.size
+  var showModelPicker by remember { mutableStateOf(false) }
+
+  val grouped = remember(selectedModel) { ChecklistCatalog.groupedForModel(selectedModel) }
+  val allExpanded = grouped.isNotEmpty() && grouped.all { (cat, _) -> cat in expandedCategories }
+  val hiddenCount = remember(selectedModel) {
+    ChecklistCatalog.items.size - ChecklistCatalog.activeItemsFor(selectedModel).size
+  }
+
+  if (showModelPicker) {
+    ModelPickerDialog(
+      title = "Pilih Model iPhone",
+      specs = specs,
+      selectedId = selectedModel?.id,
+      onSelect = {
+        showModelPicker = false
+        onSelectModel(it)
+      },
+      onDismiss = { showModelPicker = false },
+    )
+  }
 
   if (showResetDialog) {
     AlertDialog(
       onDismissRequest = { showResetDialog = false },
       title = { Text("Reset checklist?") },
-      text = { Text("Semua pilihan pemeriksaan dan catatan unit saat ini akan dikosongkan. Simpan dulu ke Riwayat jika diperlukan.") },
+      text = { Text("Semua pilihan pemeriksaan, catatan per item, dan data unit saat ini akan dikosongkan.") },
       confirmButton = {
         TextButton(
           onClick = {
@@ -138,7 +166,7 @@ fun ChecklistScreen(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 12.dp),
+          .padding(horizontal = 16.dp, vertical = 10.dp),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -147,12 +175,12 @@ fun ChecklistScreen(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "Checklist Cek iPhone",
+              text = "Cek iPhone",
               style = MaterialTheme.typography.titleLarge,
               color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              text = "${scoreResult.totalItems - scoreResult.uncheckedCount}/${scoreResult.totalItems} item dicek • Wajib ${scoreResult.mandatorySafe}/${scoreResult.mandatoryTotal}",
+              text = "${scoreResult.totalItems - scoreResult.uncheckedCount}/${scoreResult.totalItems} dicek • Wajib ${scoreResult.mandatorySafe}/${scoreResult.mandatoryTotal}",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -162,6 +190,18 @@ fun ChecklistScreen(
               verdict = scoreResult.verdict,
               modifier = Modifier.clickable(onClick = onOpenResult),
             )
+            IconButton(onClick = onCycleTheme) {
+              val themeIcon = when (themeMode) {
+                ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                ThemeMode.DARK -> Icons.Rounded.DarkMode
+                ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+              }
+              Icon(
+                imageVector = themeIcon,
+                contentDescription = "Ganti tema (${themeMode.label})",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
             IconButton(onClick = { showResetDialog = true }) {
               Icon(
                 imageVector = Icons.Rounded.RestartAlt,
@@ -171,7 +211,7 @@ fun ChecklistScreen(
             }
           }
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         val checkedProgress = if (scoreResult.totalItems == 0) 0f
         else (scoreResult.totalItems - scoreResult.uncheckedCount).toFloat() / scoreResult.totalItems.toFloat()
         LinearProgressIndicator(
@@ -198,21 +238,109 @@ fun ChecklistScreen(
         }
       }
 
+      // Step 1: Select iPhone model
+      item(key = "model_selector") {
+        Card(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showModelPicker = true },
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+          shape = RoundedCornerShape(14.dp),
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(38.dp)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.PhoneIphone,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+              Spacer(modifier = Modifier.width(10.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Model yang Dicek",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                  text = selectedModel?.name ?: "Pilih model iPhone...",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (selectedModel != null) {
+                  Text(
+                    text = "${selectedModel.year} • ${selectedModel.port} • ${selectedModel.biometric}" +
+                      if (hiddenCount > 0) " • $hiddenCount item tidak relevan disembunyikan" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Text(
+                text = "Ganti",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
+
+            if (selectedModel?.legacyWarning != null) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(AppTheme.semantic.warningContainer.copy(alpha = 0.7f))
+                  .padding(8.dp),
+                verticalAlignment = Alignment.Top,
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.WarningAmber,
+                  contentDescription = null,
+                  tint = AppTheme.semantic.warning,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = selectedModel.legacyWarning,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Unit Details form (for PDF & History)
       item(key = "unit_info") {
         UnitInfoCard(
+          selectedModel = selectedModel,
           unitInfo = unitInfo,
-          specs = specs,
           expanded = showUnitForm,
           onToggleExpand = { showUnitForm = !showUnitForm },
-          onUpdateUnitName = onUpdateUnitName,
-          onUpdateStorage = onUpdateStorage,
-          onUpdateOfferPrice = onUpdateOfferPrice,
-          onUpdateNotes = onUpdateNotes,
+          onUpdateUnitInfo = onUpdateUnitInfo,
         )
       }
 
+      // Filters
       item(key = "filters") {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -237,7 +365,7 @@ fun ChecklistScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "9 kategori pemeriksaan",
+              text = "${grouped.size} kategori aktif",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -270,25 +398,28 @@ fun ChecklistScreen(
         if (visibleItems.isNotEmpty() || filter == ChecklistFilter.ALL) {
           val isExpanded = filter != ChecklistFilter.ALL || category in expandedCategories
           CategorySectionCard(
+            model = selectedModel,
             category = category,
             allItems = categoryItems,
             visibleItems = visibleItems,
             statuses = statuses,
+            itemNotes = itemNotes,
             expanded = isExpanded,
             onToggleExpand = { onToggleCategory(category) },
             onStatusChange = onStatusChange,
+            onItemNoteChange = onItemNoteChange,
           )
         }
       }
 
       item(key = "bottom_cta") {
-        Spacer(modifier = Modifier.height(4.dp))
-        OutlinedButton(
+        Spacer(modifier = Modifier.height(6.dp))
+        Button(
           onClick = onOpenResult,
           modifier = Modifier.fillMaxWidth(),
           shape = RoundedCornerShape(12.dp),
         ) {
-          Text("Lihat Hasil & Skor Lengkap (${scoreResult.score}/100)")
+          Text("Lihat Hasil & Ekspor PDF (${scoreResult.verdict.title} • ${scoreResult.score}/100)")
         }
         Spacer(modifier = Modifier.height(12.dp))
       }
@@ -318,7 +449,7 @@ private fun OfflineReminderBanner(onDismiss: () -> Unit) {
       )
       Spacer(modifier = Modifier.width(8.dp))
       Text(
-        text = "100% offline. APK Android tidak bisa membaca data iPhone otomatis — periksa langsung di iPhone lalu tandai hasilnya di sini.",
+        text = "100% offline. Aplikasi Android tidak membaca data iPhone otomatis — periksa langsung di iPhone lalu isi hasilnya di sini.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = Modifier.weight(1f),
@@ -340,17 +471,13 @@ private fun OfflineReminderBanner(onDismiss: () -> Unit) {
 
 @Composable
 private fun UnitInfoCard(
+  selectedModel: IPhoneSpec?,
   unitInfo: ActiveUnitInfo,
-  specs: List<IPhoneSpec>,
   expanded: Boolean,
   onToggleExpand: () -> Unit,
-  onUpdateUnitName: (String) -> Unit,
-  onUpdateStorage: (String) -> Unit,
-  onUpdateOfferPrice: (String) -> Unit,
-  onUpdateNotes: (String) -> Unit,
+  onUpdateUnitInfo: ((ActiveUnitInfo) -> ActiveUnitInfo) -> Unit,
 ) {
-  var showModelMenu by remember { mutableStateOf(false) }
-  val storageOptions = listOf("64 GB", "128 GB", "256 GB", "512 GB", "1 TB")
+  val storageOptions = listOf("64 GB", "128 GB", "256 GB", "512 GB", "1 TB", "2 TB")
 
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -373,7 +500,7 @@ private fun UnitInfoCard(
           contentAlignment = Alignment.Center,
         ) {
           Icon(
-            imageVector = Icons.Rounded.PhoneIphone,
+            imageVector = Icons.Rounded.PermDeviceInformation,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.size(18.dp),
@@ -382,20 +509,16 @@ private fun UnitInfoCard(
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = unitInfo.unitName.ifBlank { "Identitas Unit (opsional)" },
+            text = "Data Unit, Penjual & Baterai",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
           )
           Text(
             text = buildString {
-              append(unitInfo.storage.ifBlank { "Kapasitas belum diisi" })
-              if (unitInfo.offerPrice.isNotBlank()) {
-                append(" • ${unitInfo.offerPrice}")
-              } else {
-                append(" • Ketuk untuk isi model, kode & catatan")
-              }
+              append(unitInfo.storage.ifBlank { "-" })
+              if (unitInfo.color.isNotBlank()) append(" • ${unitInfo.color}")
+              if (unitInfo.batteryHealth.isNotBlank()) append(" • BH ${unitInfo.batteryHealth}%")
+              if (unitInfo.sellerName.isNotBlank()) append(" • ${unitInfo.sellerName}")
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -418,37 +541,17 @@ private fun UnitInfoCard(
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-          Box {
-            OutlinedTextField(
-              value = unitInfo.unitName,
-              onValueChange = onUpdateUnitName,
-              label = { Text("Model / Label Unit") },
-              placeholder = { Text("Contoh: iPhone 15 Pro - Penjual A") },
-              singleLine = true,
-              trailingIcon = {
-                TextButton(onClick = { showModelMenu = true }) {
-                  Text("Pilih", style = MaterialTheme.typography.labelMedium)
-                }
-              },
-              modifier = Modifier.fillMaxWidth(),
-            )
-            DropdownMenu(
-              expanded = showModelMenu,
-              onDismissRequest = { showModelMenu = false },
-            ) {
-              specs.forEach { spec ->
-                DropdownMenuItem(
-                  text = { Text(spec.name) },
-                  onClick = {
-                    onUpdateUnitName(spec.name)
-                    showModelMenu = false
-                  },
-                )
-              }
-            }
-          }
 
-          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          OutlinedTextField(
+            value = unitInfo.unitName,
+            onValueChange = { v -> onUpdateUnitInfo { it.copy(unitName = v) } },
+            label = { Text("Label Unit (opsional)") },
+            placeholder = { Text("Contoh: iPhone 13 - Unit Penjual A") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
               text = "Kapasitas Penyimpanan",
               style = MaterialTheme.typography.labelMedium,
@@ -458,27 +561,85 @@ private fun UnitInfoCard(
               items(storageOptions) { size ->
                 FilterChip(
                   selected = unitInfo.storage == size,
-                  onClick = { onUpdateStorage(size) },
+                  onClick = { onUpdateUnitInfo { it.copy(storage = size) } },
                   label = { Text(size) },
                 )
               }
             }
           }
 
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = unitInfo.color,
+              onValueChange = { v -> onUpdateUnitInfo { it.copy(color = v) } },
+              label = { Text("Warna") },
+              placeholder = { Text("Midnight") },
+              singleLine = true,
+              modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+              value = unitInfo.offerPrice,
+              onValueChange = { v -> onUpdateUnitInfo { it.copy(offerPrice = v) } },
+              label = { Text("Harga") },
+              placeholder = { Text("Rp 6.500.000") },
+              singleLine = true,
+              modifier = Modifier.weight(1f),
+            )
+          }
+
           OutlinedTextField(
-            value = unitInfo.offerPrice,
-            onValueChange = onUpdateOfferPrice,
-            label = { Text("Harga Penawaran (opsional)") },
-            placeholder = { Text("Contoh: Rp 9.500.000") },
+            value = unitInfo.sellerName,
+            onValueChange = { v -> onUpdateUnitInfo { it.copy(sellerName = v) } },
+            label = { Text("Nama Penjual (untuk laporan PDF)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
 
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = unitInfo.batteryHealth,
+              onValueChange = { v -> onUpdateUnitInfo { it.copy(batteryHealth = v) } },
+              label = { Text("BH (%)") },
+              placeholder = { Text("88") },
+              singleLine = true,
+              modifier = Modifier.weight(1f),
+            )
+            if (selectedModel == null || selectedModel.hasCycleCount) {
+              OutlinedTextField(
+                value = unitInfo.batteryCycles,
+                onValueChange = { v -> onUpdateUnitInfo { it.copy(batteryCycles = v) } },
+                label = { Text("Siklus (15+)") },
+                placeholder = { Text("210") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = unitInfo.imei,
+              onValueChange = { v -> onUpdateUnitInfo { it.copy(imei = v) } },
+              label = { Text("IMEI") },
+              placeholder = { Text("Disamarkan di PDF") },
+              singleLine = true,
+              modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+              value = unitInfo.serialNumber,
+              onValueChange = { v -> onUpdateUnitInfo { it.copy(serialNumber = v) } },
+              label = { Text("Nomor Seri") },
+              placeholder = { Text("Disamarkan di PDF") },
+              singleLine = true,
+              modifier = Modifier.weight(1f),
+            )
+          }
+
           OutlinedTextField(
             value = unitInfo.notes,
-            onValueChange = onUpdateNotes,
-            label = { Text("Catatan Unit (BH%, siklus, kode M/F/N, ID/A)") },
-            placeholder = { Text("Contoh: M.../ID/A, BH 88%, siklus 240, mulus") },
+            onValueChange = { v -> onUpdateUnitInfo { it.copy(notes = v) } },
+            label = { Text("Catatan Umum (kode M/F/N, ID/A, kelengkapan)") },
+            placeholder = { Text("Contoh: M.../ID/A, dus lengkap, kabel ori") },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth(),
@@ -491,13 +652,16 @@ private fun UnitInfoCard(
 
 @Composable
 private fun CategorySectionCard(
+  model: IPhoneSpec?,
   category: CheckCategory,
   allItems: List<CheckItem>,
   visibleItems: List<CheckItem>,
   statuses: Map<String, CheckStatus>,
+  itemNotes: Map<String, String>,
   expanded: Boolean,
   onToggleExpand: () -> Unit,
   onStatusChange: (String, CheckStatus) -> Unit,
+  onItemNoteChange: (String, String) -> Unit,
 ) {
   val semantic = AppTheme.semantic
   val safeCount = allItems.count { statuses[it.id] == CheckStatus.SAFE }
@@ -594,9 +758,12 @@ private fun CategorySectionCard(
         ) {
           visibleItems.forEach { item ->
             ChecklistItemCard(
+              model = model,
               item = item,
               status = statuses[item.id] ?: CheckStatus.UNCHECKED,
+              note = itemNotes[item.id].orEmpty(),
               onStatusChange = { newStatus -> onStatusChange(item.id, newStatus) },
+              onNoteChange = { newNote -> onItemNoteChange(item.id, newNote) },
             )
           }
         }
@@ -607,11 +774,15 @@ private fun CategorySectionCard(
 
 @Composable
 private fun ChecklistItemCard(
+  model: IPhoneSpec?,
   item: CheckItem,
   status: CheckStatus,
+  note: String,
   onStatusChange: (CheckStatus) -> Unit,
+  onNoteChange: (String) -> Unit,
 ) {
   val semantic = AppTheme.semantic
+  var showNoteInput by remember(item.id) { mutableStateOf(note.isNotBlank()) }
   val containerColor = when (status) {
     CheckStatus.SAFE -> semantic.safeContainer.copy(alpha = 0.25f)
     CheckStatus.ISSUE -> semantic.dangerContainer.copy(alpha = 0.30f)
@@ -642,7 +813,7 @@ private fun ChecklistItemCard(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Text(
-          text = item.title,
+          text = item.resolvedTitle(model),
           style = MaterialTheme.typography.titleSmall,
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.weight(1f),
@@ -657,7 +828,7 @@ private fun ChecklistItemCard(
       }
 
       Text(
-        text = "Cara cek: ${item.howToCheck}",
+        text = "Cara cek: ${item.resolvedHowToCheck(model)}",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -708,7 +879,10 @@ private fun ChecklistItemCard(
           activeBg = semantic.danger,
           activeFg = MaterialTheme.colorScheme.surface,
           icon = Icons.Rounded.Close,
-          onClick = { onStatusChange(CheckStatus.ISSUE) },
+          onClick = {
+            onStatusChange(CheckStatus.ISSUE)
+            showNoteInput = true
+          },
           modifier = Modifier.weight(1.25f),
         )
         StatusOptionButton(
@@ -720,6 +894,41 @@ private fun ChecklistItemCard(
           onClick = { onStatusChange(CheckStatus.UNCHECKED) },
           modifier = Modifier.weight(0.85f),
         )
+      }
+
+      // Per-item note toggle / field
+      if (showNoteInput || note.isNotBlank()) {
+        OutlinedTextField(
+          value = note,
+          onValueChange = onNoteChange,
+          label = { Text("Catatan item") },
+          placeholder = { Text("Misal: lecet kecil di sudut kanan atas") },
+          minLines = 1,
+          maxLines = 3,
+          textStyle = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      } else {
+        Row(
+          modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable { showNoteInput = true }
+            .padding(vertical = 2.dp, horizontal = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.EditNote,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = "Tambah catatan",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
       }
     }
   }
@@ -777,7 +986,7 @@ private fun categoryIcon(category: CheckCategory): ImageVector = when (category)
   CheckCategory.BATTERY -> Icons.Rounded.BatteryChargingFull
   CheckCategory.DISPLAY -> Icons.Rounded.Smartphone
   CheckCategory.CAMERA -> Icons.Rounded.CameraAlt
-  CheckCategory.AUDIO -> Icons.Rounded.VolumeUp
+  CheckCategory.AUDIO -> Icons.AutoMirrored.Rounded.VolumeUp
   CheckCategory.BUTTONS_PORTS -> Icons.Rounded.PowerSettingsNew
   CheckCategory.CONNECTIVITY -> Icons.Rounded.Wifi
   CheckCategory.PHYSICAL -> Icons.Rounded.PhoneIphone

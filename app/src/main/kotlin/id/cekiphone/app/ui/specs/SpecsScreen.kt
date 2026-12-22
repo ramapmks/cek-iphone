@@ -21,14 +21,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -66,21 +67,23 @@ fun SpecsScreen(
   onSendToCompare: (String) -> Unit,
 ) {
   var query by remember { mutableStateOf("") }
-  var selectedCategory by remember { mutableStateOf("Semua") }
+  var selectedYear by remember { mutableStateOf<Int?>(null) }
   var selectedSpec by remember { mutableStateOf<IPhoneSpec?>(null) }
 
-  val categories = remember { listOf("Semua", "Reguler", "Pro", "Lipat", "Hemat") }
+  val years = remember(specs) { specs.map { it.year }.distinct().sortedDescending() }
 
-  val filtered = remember(specs, query, selectedCategory) {
+  val filtered = remember(specs, query, selectedYear) {
     specs.filter { spec ->
-      val matchCategory = selectedCategory == "Semua" || spec.category.equals(selectedCategory, ignoreCase = true)
+      val matchYear = selectedYear == null || spec.year == selectedYear
       val q = query.trim()
       val matchQuery = q.isEmpty() ||
         spec.name.contains(q, ignoreCase = true) ||
         spec.chip.contains(q, ignoreCase = true) ||
+        spec.modelNumbers.contains(q, ignoreCase = true) ||
         spec.series.contains(q, ignoreCase = true) ||
+        spec.colors.contains(q, ignoreCase = true) ||
         spec.keyFeatures.any { it.contains(q, ignoreCase = true) }
-      matchCategory && matchQuery
+      matchYear && matchQuery
     }
   }
 
@@ -109,15 +112,12 @@ fun SpecsScreen(
         modifier = Modifier
           .fillMaxWidth()
           .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Column {
+          Text(text = "Data iPhone", style = MaterialTheme.typography.titleLarge)
           Text(
-            text = "Data Seri iPhone",
-            style = MaterialTheme.typography.titleLarge,
-          )
-          Text(
-            text = "${specs.size} model dari iPhone 11 sampai terbaru (offline JSON)",
+            text = "${filtered.size}/${specs.size} model (iPhone 2007 – Duo, offline JSON)",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -125,7 +125,7 @@ fun SpecsScreen(
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          placeholder = { Text("Cari seri, chip (mis. A18), fitur...") },
+          placeholder = { Text("Cari model, chip, kode Axxxx, warna...") },
           singleLine = true,
           leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
           trailingIcon = {
@@ -138,12 +138,20 @@ fun SpecsScreen(
           shape = RoundedCornerShape(12.dp),
           modifier = Modifier.fillMaxWidth(),
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          items(categories) { cat ->
+        // Filter tahun
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          item {
             FilterChip(
-              selected = selectedCategory == cat,
-              onClick = { selectedCategory = cat },
-              label = { Text(cat) },
+              selected = selectedYear == null,
+              onClick = { selectedYear = null },
+              label = { Text("Semua Tahun") },
+            )
+          }
+          items(years) { year ->
+            FilterChip(
+              selected = selectedYear == year,
+              onClick = { selectedYear = if (selectedYear == year) null else year },
+              label = { Text(year.toString()) },
             )
           }
         }
@@ -168,13 +176,11 @@ fun SpecsScreen(
             imageVector = Icons.Rounded.Info,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier
-              .padding(top = 1.dp)
-              .size(16.dp),
+            modifier = Modifier.padding(top = 1.dp).size(16.dp),
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "Cocokkan isi spesifikasi dengan halaman spesifikasi resmi Apple sebelum membeli atau membagikan data ini.",
+            text = "Data yang belum pasti ditandai \"Perlu dicek\". Cocokkan dengan halaman spesifikasi resmi Apple sebelum membeli.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
           )
@@ -184,12 +190,10 @@ fun SpecsScreen(
       if (filtered.isEmpty()) {
         item(key = "empty") {
           Text(
-            text = "Tidak ada seri yang cocok dengan pencarian.",
+            text = "Tidak ada model yang cocok dengan pencarian atau filter tahun.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(vertical = 32.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
           )
         }
       } else {
@@ -216,6 +220,7 @@ private fun SpecCard(
     "Pro" -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
     "Lipat" -> semantic.warningContainer to semantic.warning
     "Hemat" -> semantic.safeContainer to semantic.safe
+    "Klasik" -> semantic.neutralContainer to semantic.neutral
     else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
   }
 
@@ -231,7 +236,7 @@ private fun SpecCard(
       modifier = Modifier
         .fillMaxWidth()
         .padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -240,7 +245,7 @@ private fun SpecCard(
       ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
           PillTag(text = spec.category, containerColor = catBg, contentColor = catFg)
           PillTag(
@@ -248,89 +253,82 @@ private fun SpecCard(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          PillTag(
-            text = spec.port.substringBefore(" "),
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+          if (spec.needsVerification) {
+            PillTag(
+              text = "Perlu dicek",
+              containerColor = semantic.warningContainer,
+              contentColor = semantic.warning,
+            )
+          }
         }
         TextButton(
           onClick = onCompareClick,
           contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
         ) {
-          Icon(
-            imageVector = Icons.Rounded.CompareArrows,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-          )
+          Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(3.dp))
           Text("Banding", style = MaterialTheme.typography.labelSmall)
         }
       }
 
-      Text(
-        text = spec.name,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
+      Text(text = spec.name, style = MaterialTheme.typography.titleMedium)
 
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SpecInlineRow(icon = Icons.Rounded.Memory, text = "${spec.chip} • RAM ${spec.ram}")
-        SpecInlineRow(icon = Icons.Rounded.Smartphone, text = spec.display)
-        SpecInlineRow(icon = Icons.Rounded.CameraAlt, text = spec.camera)
+      Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        SpecInlineRow(Icons.Rounded.Memory, "${spec.chip} • ${spec.port}")
+        SpecInlineRow(Icons.Rounded.Smartphone, spec.display)
+        SpecInlineRow(Icons.Rounded.CameraAlt, spec.camera)
       }
 
-      if (spec.keyFeatures.isNotEmpty()) {
-        Text(
-          text = "Unggulan: ${spec.keyFeatures.first()}",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.primary,
-          fontWeight = FontWeight.Medium,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
+      Text(
+        text = "iOS maks: ${spec.maxIos} • Model: ${spec.modelNumbers}",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+
+      if (spec.legacyWarning != null) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(semantic.dangerContainer.copy(alpha = 0.55f))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+          verticalAlignment = Alignment.Top,
+        ) {
+          Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = semantic.danger, modifier = Modifier.size(14.dp))
+          Spacer(modifier = Modifier.width(5.dp))
+          Text(
+            text = spec.legacyWarning,
+            style = MaterialTheme.typography.labelSmall,
+            color = semantic.danger,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
     }
   }
 }
 
 @Composable
-private fun SpecInlineRow(
-  icon: androidx.compose.ui.graphics.vector.ImageVector,
-  text: String,
-) {
+private fun SpecInlineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
   Row(verticalAlignment = Alignment.Top) {
-    Icon(
-      imageVector = icon,
-      contentDescription = null,
-      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier
-        .padding(top = 2.dp)
-        .size(15.dp),
-    )
+    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp).size(15.dp))
     Spacer(modifier = Modifier.width(6.dp))
-    Text(
-      text = text,
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      maxLines = 2,
-      overflow = TextOverflow.Ellipsis,
-    )
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
   }
 }
 
 @Composable
-private fun SpecDetailSheetContent(
-  spec: IPhoneSpec,
-  onCompare: () -> Unit,
-) {
+private fun SpecDetailSheetContent(spec: IPhoneSpec, onCompare: () -> Unit) {
   val semantic = AppTheme.semantic
   Column(
     modifier = Modifier
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
       .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Column {
       Text(
@@ -338,102 +336,75 @@ private fun SpecDetailSheetContent(
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
       )
-      Text(
-        text = spec.name,
-        style = MaterialTheme.typography.headlineSmall,
-      )
+      Text(text = spec.name, style = MaterialTheme.typography.headlineSmall)
+      if (spec.needsVerification) {
+        Spacer(modifier = Modifier.height(4.dp))
+        PillTag("Sebagian data perlu dicek di situs Apple", semantic.warningContainer, semantic.warning)
+      }
+    }
+
+    if (spec.legacyWarning != null) {
+      Surface(color = semantic.dangerContainer.copy(alpha = 0.7f), shape = RoundedCornerShape(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.Top) {
+          Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = semantic.danger, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(spec.legacyWarning, style = MaterialTheme.typography.bodySmall, color = semantic.danger)
+        }
+      }
     }
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+    DetailRow("Tahun Rilis", spec.year.toString())
     DetailRow("Chip", spec.chip)
     DetailRow("RAM", spec.ram)
     DetailRow("Layar", spec.display)
     DetailRow("Kamera", spec.camera)
     DetailRow("Video", spec.video)
+    DetailRow("Kapasitas", spec.storageOptions)
+    DetailRow("Warna", spec.colors)
     DetailRow("Port", spec.port)
     DetailRow("Biometrik", spec.biometric)
+    DetailRow("iOS Maksimal", spec.maxIos)
+    DetailRow("Nomor Model", spec.modelNumbers)
     DetailRow("Pengisian Daya", spec.charging)
     DetailRow("Jaringan", spec.network)
-    DetailRow("Opsi Penyimpanan", spec.storageOptions)
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-    Text(
-      text = "Fitur Utama",
-      style = MaterialTheme.typography.titleSmall,
-    )
+    Text("Fitur Utama", style = MaterialTheme.typography.titleSmall)
     spec.keyFeatures.forEach { feat ->
-      Text(
-        text = "• $feat",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
+      Text("• $feat", style = MaterialTheme.typography.bodyMedium)
     }
 
-    Surface(
-      color = semantic.warningContainer.copy(alpha = 0.6f),
-      shape = RoundedCornerShape(12.dp),
-    ) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(12.dp),
-        verticalAlignment = Alignment.Top,
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.Lightbulb,
-          contentDescription = null,
-          tint = semantic.warning,
-          modifier = Modifier.size(18.dp),
-        )
+    Surface(color = semantic.warningContainer.copy(alpha = 0.55f), shape = RoundedCornerShape(12.dp)) {
+      Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
+        Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = semantic.warning, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Column {
-          Text(
-            text = "Tips Cek Bekas",
-            style = MaterialTheme.typography.labelLarge,
-            color = semantic.warning,
-          )
-          Text(
-            text = spec.buyingTip,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
+          Text("Tips Cek Bekas", style = MaterialTheme.typography.labelLarge, color = semantic.warning)
+          Text(spec.buyingTip, style = MaterialTheme.typography.bodySmall)
         }
       }
     }
 
-    Spacer(modifier = Modifier.height(2.dp))
-    Button(
-      onClick = onCompare,
-      modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(12.dp),
-    ) {
-      Icon(Icons.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+    Button(onClick = onCompare, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+      Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.width(6.dp))
-      Text("Bandingkan Seri Ini")
+      Text("Bandingkan Model Ini")
     }
   }
 }
 
 @Composable
 private fun DetailRow(label: String, value: String) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
+  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(
       text = label,
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       fontWeight = FontWeight.Medium,
-      modifier = Modifier.width(116.dp),
+      modifier = Modifier.width(108.dp),
     )
-    Text(
-      text = value,
-      style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurface,
-      modifier = Modifier.weight(1f),
-    )
+    Text(text = value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
   }
 }

@@ -1,5 +1,7 @@
 package id.cekiphone.app.ui.history
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,7 +26,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -36,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -47,13 +54,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.cekiphone.app.data.IPhoneSpec
 import id.cekiphone.app.data.InspectionRecord
 import id.cekiphone.app.data.ScoreCalculator
 import id.cekiphone.app.data.VerdictType
+import id.cekiphone.app.report.PdfReportGenerator
+import id.cekiphone.app.report.PrivacyMasker
 import id.cekiphone.app.ui.components.VerdictBadge
 import id.cekiphone.app.ui.theme.AppTheme
 import java.text.SimpleDateFormat
@@ -64,13 +75,37 @@ import java.util.Locale
 @Composable
 fun HistoryScreen(
   records: List<InspectionRecord>,
+  maskSensitiveDefault: Boolean,
+  findModel: (String) -> IPhoneSpec?,
   onLoadRecord: (InspectionRecord) -> Unit,
   onDeleteRecord: (String) -> Unit,
   onGoToChecklist: () -> Unit,
+  onMessage: (String) -> Unit,
 ) {
+  val context = LocalContext.current
   var selectedRecord by remember { mutableStateOf<InspectionRecord?>(null) }
   var pendingDeleteId by remember { mutableStateOf<String?>(null) }
+  var pendingPdfRecord by remember { mutableStateOf<InspectionRecord?>(null) }
+  var maskSensitive by remember(maskSensitiveDefault) { mutableStateOf(maskSensitiveDefault) }
+
   val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("id-ID")) }
+
+  val savePdfLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/pdf"),
+  ) { uri ->
+    val target = pendingPdfRecord
+    if (uri != null && target != null) {
+      try {
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+          PdfReportGenerator.writePdf(target, findModel(target.modelId), maskSensitive, out)
+        }
+        onMessage("Laporan PDF berhasil disimpan.")
+      } catch (e: Exception) {
+        onMessage("Gagal menyimpan PDF: ${e.message}")
+      }
+    }
+    pendingPdfRecord = null
+  }
 
   pendingDeleteId?.let { id ->
     AlertDialog(
@@ -95,6 +130,7 @@ fun HistoryScreen(
   }
 
   selectedRecord?.let { record ->
+    val model = findModel(record.modelId)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
       onDismissRequest = { selectedRecord = null },
@@ -102,32 +138,41 @@ fun HistoryScreen(
     ) {
       HistoryDetailSheet(
         record = record,
+        model = model,
         dateLabel = dateFormatter.format(Date(record.timestampMillis)),
+        maskSensitive = maskSensitive,
+        onToggleMask = { maskSensitive = it },
+        onSavePdf = {
+          pendingPdfRecord = record
+          savePdfLauncher.launch(PdfReportGenerator.buildFileName(record))
+        },
+        onPrint = {
+          runCatching {
+            PdfReportGenerator.printReport(context, record, model, maskSensitive)
+          }.onFailure { onMessage("Gagal membuka cetak: ${it.message}") }
+        },
+        onShare = {
+          runCatching {
+            PdfReportGenerator.shareReport(context, record, model, maskSensitive)
+          }.onFailure { onMessage("Gagal membagikan PDF: ${it.message}") }
+        },
         onLoad = {
           selectedRecord = null
           onLoadRecord(record)
         },
-        onDelete = {
-          pendingDeleteId = record.id
-        },
+        onDelete = { pendingDeleteId = record.id },
       )
     }
   }
 
   Column(modifier = Modifier.fillMaxSize()) {
-    Surface(
-      color = MaterialTheme.colorScheme.surface,
-      tonalElevation = 1.dp,
-    ) {
+    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
       Column(
         modifier = Modifier
           .fillMaxWidth()
           .padding(horizontal = 16.dp, vertical = 14.dp),
       ) {
-        Text(
-          text = "Riwayat Pengecekan",
-          style = MaterialTheme.typography.titleLarge,
-        )
+        Text(text = "Riwayat Pengecekan", style = MaterialTheme.typography.titleLarge)
         Text(
           text = "${records.size} unit tersimpan lokal (offline)",
           style = MaterialTheme.typography.bodySmall,
@@ -138,9 +183,7 @@ fun HistoryScreen(
 
     if (records.isEmpty()) {
       Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .padding(24.dp),
+        modifier = Modifier.fillMaxSize().padding(24.dp),
         contentAlignment = Alignment.Center,
       ) {
         Column(
@@ -148,25 +191,14 @@ fun HistoryScreen(
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           Box(
-            modifier = Modifier
-              .size(64.dp)
-              .clip(CircleShape)
-              .background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              imageVector = Icons.Rounded.History,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(32.dp),
-            )
+            Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
           }
+          Text("Belum ada riwayat", style = MaterialTheme.typography.titleMedium)
           Text(
-            text = "Belum ada riwayat",
-            style = MaterialTheme.typography.titleMedium,
-          )
-          Text(
-            text = "Periksa unit di tab Cek, lalu buka tab Hasil dan ketuk \"Simpan Riwayat\" agar kamu bisa membandingkan beberapa unit bekas.",
+            text = "Periksa unit di tab Cek, buka Hasil & Skor, lalu ketuk \"Simpan Riwayat\" untuk menyimpan dan mengekspor PDF kapan saja.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -184,22 +216,17 @@ fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         items(items = records, key = { it.id }) { record ->
-          val verdict = runCatching { VerdictType.valueOf(record.verdictName) }
-            .getOrDefault(VerdictType.INCOMPLETE)
-          val result = remember(record) { ScoreCalculator.evaluate(record.statuses) }
+          val verdict = runCatching { VerdictType.valueOf(record.verdictName) }.getOrDefault(VerdictType.INCOMPLETE)
+          val result = remember(record) { ScoreCalculator.evaluate(record.statuses, model = findModel(record.modelId)) }
 
           Card(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable { selectedRecord = record },
+            modifier = Modifier.fillMaxWidth().clickable { selectedRecord = record },
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shape = RoundedCornerShape(14.dp),
           ) {
             Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Row(
@@ -208,15 +235,11 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = record.unitName,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
+                  Text(record.unitName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                   Text(
                     text = buildString {
                       append(record.storage)
+                      if (record.color.isNotBlank()) append(" • ${record.color}")
                       if (record.offerPrice.isNotBlank()) append(" • ${record.offerPrice}")
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -235,23 +258,12 @@ fun HistoryScreen(
                 Text(
                   text = "Skor ${record.score}/100 • ${result.safeCount} aman, ${result.issueCount} masalah",
                   style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.onSurface,
                   fontWeight = FontWeight.Medium,
                 )
                 Text(
                   text = dateFormatter.format(Date(record.timestampMillis)),
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-
-              if (record.notes.isNotBlank()) {
-                Text(
-                  text = record.notes,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
                 )
               }
             }
@@ -265,19 +277,25 @@ fun HistoryScreen(
 @Composable
 private fun HistoryDetailSheet(
   record: InspectionRecord,
+  model: IPhoneSpec?,
   dateLabel: String,
+  maskSensitive: Boolean,
+  onToggleMask: (Boolean) -> Unit,
+  onSavePdf: () -> Unit,
+  onPrint: () -> Unit,
+  onShare: () -> Unit,
   onLoad: () -> Unit,
   onDelete: () -> Unit,
 ) {
   val semantic = AppTheme.semantic
-  val result = remember(record) { ScoreCalculator.evaluate(record.statuses) }
+  val result = remember(record, model) { ScoreCalculator.evaluate(record.statuses, model = model) }
 
   Column(
     modifier = Modifier
       .fillMaxWidth()
       .verticalScroll(rememberScrollState())
       .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -285,12 +303,10 @@ private fun HistoryDetailSheet(
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Column(modifier = Modifier.weight(1f)) {
+        Text(record.unitName, style = MaterialTheme.typography.headlineSmall)
         Text(
-          text = record.unitName,
-          style = MaterialTheme.typography.headlineSmall,
-        )
-        Text(
-          text = "$dateLabel • ${record.storage}" + if (record.offerPrice.isNotBlank()) " • ${record.offerPrice}" else "",
+          text = "$dateLabel • ${record.storage}" +
+            if (record.offerPrice.isNotBlank()) " • ${record.offerPrice}" else "",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -301,27 +317,87 @@ private fun HistoryDetailSheet(
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
     Text(
-      text = "Skor ${result.score}/100 • Wajib lolos ${result.mandatorySafe}/${result.mandatoryTotal}",
+      text = "Skor ${result.score}/100 • Wajib ${result.mandatorySafe}/${result.mandatoryTotal}",
       style = MaterialTheme.typography.titleSmall,
     )
-    Text(
-      text = "Aman: ${result.safeCount} • Bermasalah: ${result.issueCount} • Belum dicek: ${result.uncheckedCount}",
-      style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    if (record.sellerName.isNotBlank() || record.batteryHealth.isNotBlank()) {
+      Text(
+        text = buildString {
+          if (record.sellerName.isNotBlank()) append("Penjual: ${record.sellerName}")
+          if (record.sellerName.isNotBlank() && record.batteryHealth.isNotBlank()) append(" • ")
+          if (record.batteryHealth.isNotBlank()) append("BH: ${record.batteryHealth}%")
+          if (record.batteryCycles.isNotBlank()) append(" (${record.batteryCycles} siklus)")
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
 
-    if (record.notes.isNotBlank()) {
-      Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-        shape = RoundedCornerShape(10.dp),
+    // Export PDF, Print & Share
+    Surface(
+      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+      shape = RoundedCornerShape(12.dp),
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(10.dp),
+        Row(
+          modifier = Modifier.fillMaxWidth().clickable { onToggleMask(!maskSensitive) },
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Text("Catatan Unit", style = MaterialTheme.typography.labelMedium)
-          Text(record.notes, style = MaterialTheme.typography.bodySmall)
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Rounded.PrivacyTip, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Column {
+              Text("Samarkan IMEI & SN di PDF", style = MaterialTheme.typography.labelLarge)
+              if (record.imei.isNotBlank()) {
+                Text(
+                  "IMEI: ${PrivacyMasker.maskLast4(record.imei, maskSensitive)}",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+          Switch(checked = maskSensitive, onCheckedChange = onToggleMask)
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OutlinedButton(
+            onClick = onSavePdf,
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+          ) {
+            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(3.dp))
+            Text("PDF", style = MaterialTheme.typography.labelMedium)
+          }
+          OutlinedButton(
+            onClick = onPrint,
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+          ) {
+            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(3.dp))
+            Text("Cetak", style = MaterialTheme.typography.labelMedium)
+          }
+          Button(
+            onClick = onShare,
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+          ) {
+            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(3.dp))
+            Text("Bagikan", style = MaterialTheme.typography.labelMedium)
+          }
         }
       }
     }
@@ -333,11 +409,7 @@ private fun HistoryDetailSheet(
         color = semantic.danger,
       )
       result.issueTitles.forEach { title ->
-        Text(
-          text = "• $title",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
+        Text("• $title", style = MaterialTheme.typography.bodySmall)
       }
     }
 
@@ -345,26 +417,13 @@ private fun HistoryDetailSheet(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Button(
-        onClick = onLoad,
-        modifier = Modifier.weight(1.4f),
-        shape = RoundedCornerShape(12.dp),
-      ) {
+      Button(onClick = onLoad, modifier = Modifier.weight(1.4f), shape = RoundedCornerShape(12.dp)) {
         Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text("Muat ke Checklist")
       }
-      OutlinedButton(
-        onClick = onDelete,
-        modifier = Modifier.weight(1f),
-        shape = RoundedCornerShape(12.dp),
-      ) {
-        Icon(
-          Icons.Rounded.DeleteOutline,
-          contentDescription = null,
-          tint = semantic.danger,
-          modifier = Modifier.size(18.dp),
-        )
+      OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = semantic.danger, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(4.dp))
         Text("Hapus", color = semantic.danger)
       }

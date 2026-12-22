@@ -4,11 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PhoneIphone
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -26,12 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import id.cekiphone.app.AppViewModel
 import id.cekiphone.app.ui.checklist.ChecklistScreen
 import id.cekiphone.app.ui.compare.CompareScreen
 import id.cekiphone.app.ui.history.HistoryScreen
 import id.cekiphone.app.ui.result.ResultScreen
+import id.cekiphone.app.ui.settings.SettingsScreen
 import id.cekiphone.app.ui.specs.SpecsScreen
 
 enum class AppTab(
@@ -39,21 +39,24 @@ enum class AppTab(
   val icon: ImageVector,
 ) {
   CHECKLIST("Cek", Icons.Rounded.Checklist),
-  RESULT("Hasil", Icons.Rounded.Assessment),
-  SPECS("Seri", Icons.Rounded.PhoneIphone),
-  COMPARE("Banding", Icons.Rounded.CompareArrows),
+  SPECS("Data", Icons.Rounded.PhoneIphone),
+  COMPARE("Banding", Icons.AutoMirrored.Rounded.CompareArrows),
   HISTORY("Riwayat", Icons.Rounded.History),
+  SETTINGS("Setelan", Icons.Rounded.Settings),
 }
 
 @Composable
 fun CekIPhoneApp(
-  viewModel: AppViewModel = viewModel(),
+  viewModel: AppViewModel,
 ) {
   var currentTab by rememberSaveable { mutableStateOf(AppTab.CHECKLIST) }
+  var showResultView by rememberSaveable { mutableStateOf(false) }
   val snackbarHostState = remember { SnackbarHostState() }
 
+  val selectedModel by viewModel.selectedModel.collectAsStateWithLifecycle()
   val unitInfo by viewModel.unitInfo.collectAsStateWithLifecycle()
   val statuses by viewModel.statuses.collectAsStateWithLifecycle()
+  val itemNotes by viewModel.itemNotes.collectAsStateWithLifecycle()
   val filter by viewModel.filter.collectAsStateWithLifecycle()
   val expandedCategories by viewModel.expandedCategories.collectAsStateWithLifecycle()
   val showOfflineBanner by viewModel.showOfflineBanner.collectAsStateWithLifecycle()
@@ -61,6 +64,8 @@ fun CekIPhoneApp(
   val history by viewModel.history.collectAsStateWithLifecycle()
   val compareLeftId by viewModel.compareLeftId.collectAsStateWithLifecycle()
   val compareRightId by viewModel.compareRightId.collectAsStateWithLifecycle()
+  val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+  val maskSensitiveDefault by viewModel.maskSensitiveByDefault.collectAsStateWithLifecycle()
   val message by viewModel.message.collectAsStateWithLifecycle()
 
   LaunchedEffect(message) {
@@ -76,7 +81,10 @@ fun CekIPhoneApp(
         AppTab.entries.forEach { tab ->
           NavigationBarItem(
             selected = currentTab == tab,
-            onClick = { currentTab = tab },
+            onClick = {
+              currentTab = tab
+              if (tab != AppTab.CHECKLIST) showResultView = false
+            },
             icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
             label = { Text(tab.label, maxLines = 1) },
           )
@@ -90,39 +98,51 @@ fun CekIPhoneApp(
         .padding(innerPadding),
     ) {
       when (currentTab) {
-        AppTab.CHECKLIST -> ChecklistScreen(
-          unitInfo = unitInfo,
-          statuses = statuses,
-          filter = filter,
-          expandedCategories = expandedCategories,
-          showOfflineBanner = showOfflineBanner,
-          scoreResult = scoreResult,
-          specs = viewModel.specs,
-          onDismissBanner = viewModel::dismissOfflineBanner,
-          onStatusChange = viewModel::setItemStatus,
-          onFilterChange = viewModel::setFilter,
-          onToggleCategory = viewModel::toggleCategory,
-          onExpandAll = viewModel::expandAllCategories,
-          onCollapseAll = viewModel::collapseAllCategories,
-          onUpdateUnitName = viewModel::updateUnitName,
-          onUpdateStorage = viewModel::updateStorage,
-          onUpdateOfferPrice = viewModel::updateOfferPrice,
-          onUpdateNotes = viewModel::updateNotes,
-          onReset = viewModel::resetChecklist,
-          onOpenResult = { currentTab = AppTab.RESULT },
-        )
-
-        AppTab.RESULT -> ResultScreen(
-          unitInfo = unitInfo,
-          statuses = statuses,
-          scoreResult = scoreResult,
-          onSaveToHistory = viewModel::saveCurrentInspection,
-          onReset = {
-            viewModel.resetChecklist()
-            currentTab = AppTab.CHECKLIST
-          },
-          onGoToChecklist = { currentTab = AppTab.CHECKLIST },
-        )
+        AppTab.CHECKLIST -> {
+          if (showResultView) {
+            ResultScreen(
+              selectedModel = selectedModel,
+              unitInfo = unitInfo,
+              statuses = statuses,
+              itemNotes = itemNotes,
+              scoreResult = scoreResult,
+              maskSensitiveDefault = maskSensitiveDefault,
+              buildRecord = viewModel::buildActiveRecord,
+              onSaveToHistory = viewModel::saveCurrentInspection,
+              onReset = {
+                viewModel.resetChecklist()
+                showResultView = false
+              },
+              onBack = { showResultView = false },
+              onMessage = viewModel::showMessage,
+            )
+          } else {
+            ChecklistScreen(
+              selectedModel = selectedModel,
+              unitInfo = unitInfo,
+              statuses = statuses,
+              itemNotes = itemNotes,
+              filter = filter,
+              expandedCategories = expandedCategories,
+              showOfflineBanner = showOfflineBanner,
+              scoreResult = scoreResult,
+              specs = viewModel.specs,
+              themeMode = themeMode,
+              onCycleTheme = viewModel::cycleThemeMode,
+              onSelectModel = viewModel::selectModel,
+              onDismissBanner = viewModel::dismissOfflineBanner,
+              onStatusChange = viewModel::setItemStatus,
+              onItemNoteChange = viewModel::setItemNote,
+              onFilterChange = viewModel::setFilter,
+              onToggleCategory = viewModel::toggleCategory,
+              onExpandAll = viewModel::expandAllCategories,
+              onCollapseAll = viewModel::collapseAllCategories,
+              onUpdateUnitInfo = viewModel::updateUnitInfo,
+              onReset = viewModel::resetChecklist,
+              onOpenResult = { showResultView = true },
+            )
+          }
+        }
 
         AppTab.SPECS -> SpecsScreen(
           specs = viewModel.specs,
@@ -143,12 +163,28 @@ fun CekIPhoneApp(
 
         AppTab.HISTORY -> HistoryScreen(
           records = history,
+          maskSensitiveDefault = maskSensitiveDefault,
+          findModel = viewModel::findModelById,
           onLoadRecord = { record ->
             viewModel.loadInspection(record)
+            showResultView = false
             currentTab = AppTab.CHECKLIST
           },
           onDeleteRecord = viewModel::deleteInspection,
-          onGoToChecklist = { currentTab = AppTab.CHECKLIST },
+          onGoToChecklist = {
+            showResultView = false
+            currentTab = AppTab.CHECKLIST
+          },
+          onMessage = viewModel::showMessage,
+        )
+
+        AppTab.SETTINGS -> SettingsScreen(
+          themeMode = themeMode,
+          maskSensitiveByDefault = maskSensitiveDefault,
+          specsCount = viewModel.specs.size,
+          historyCount = history.size,
+          onSelectTheme = viewModel::setThemeMode,
+          onToggleMaskSensitive = viewModel::setMaskSensitiveByDefault,
         )
       }
     }

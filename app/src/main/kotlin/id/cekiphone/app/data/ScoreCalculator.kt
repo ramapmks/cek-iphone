@@ -3,7 +3,8 @@ package id.cekiphone.app.data
 object ScoreCalculator {
   fun evaluate(
     statuses: Map<String, CheckStatus>,
-    items: List<CheckItem> = ChecklistCatalog.items,
+    model: IPhoneSpec? = null,
+    items: List<CheckItem> = ChecklistCatalog.activeItemsFor(model),
   ): ScoreResult {
     var safeCount = 0
     var issueCount = 0
@@ -17,6 +18,7 @@ object ScoreCalculator {
 
     for (item in items) {
       val status = statuses[item.id] ?: CheckStatus.UNCHECKED
+      val label = item.resolvedTitle(model)
       when (status) {
         CheckStatus.SAFE -> {
           safeCount++
@@ -24,12 +26,12 @@ object ScoreCalculator {
         }
         CheckStatus.ISSUE -> {
           issueCount++
-          issueTitles.add(item.title)
-          if (item.isMandatory) failedMandatoryTitles.add(item.title)
+          issueTitles.add(label)
+          if (item.isMandatory) failedMandatoryTitles.add(label)
         }
         CheckStatus.UNCHECKED -> {
           uncheckedCount++
-          if (item.isMandatory) uncheckedMandatoryTitles.add(item.title)
+          if (item.isMandatory) uncheckedMandatoryTitles.add(label)
         }
       }
     }
@@ -42,28 +44,33 @@ object ScoreCalculator {
 
     val score = if (totalItems == 0) 0 else (safeCount * 100) / totalItems
 
+    // Aturan penilaian eksak (Bagian C):
+    // 1. Ada item Keamanan bermasalah -> "Jangan Beli"
+    // 2. Ada item Keamanan belum dicek -> "Belum Lengkap"
+    // 3. Keamanan aman, ada item lain bermasalah -> "Nego"
+    // 4. Keamanan aman, ada item lain belum dicek -> "Belum Lengkap"
+    // 5. Semua aman -> "Layak Beli"
     val (verdict, reason) = when {
-      // Aturan 1: Gagal satu item wajib = Jangan Beli
       mandatoryIssues > 0 -> {
-        VerdictType.DONT_BUY to "Gagal di $mandatoryIssues item Keamanan (Wajib). Risiko tinggi terkunci atau bermasalah secara hukum/sinyal."
+        VerdictType.DONT_BUY to
+          "Ada $mandatoryIssues item Keamanan (Wajib) yang bermasalah. Jangan lanjutkan transaksi."
       }
-      // Aturan 2: Ada item wajib yang belum dicek -> JANGAN pernah tampilkan "Layak Beli"
       mandatoryUnchecked > 0 -> {
-        VerdictType.INCOMPLETE to "Masih ada $mandatoryUnchecked item Keamanan (Wajib) yang belum dicek. Selesaikan dulu sebelum memutuskan membeli."
+        VerdictType.INCOMPLETE to
+          "Masih ada $mandatoryUnchecked item Keamanan (Wajib) yang belum dicek."
       }
-      // Aturan 3: Semua wajib aman, evaluasi minus fisik/fungsi
-      optionalIssues >= 4 || (optionalIssues > 0 && optionalUnchecked == 0 && score < 60) -> {
-        VerdictType.DONT_BUY to "Semua item wajib aman, tetapi ditemukan $optionalIssues masalah fisik/fungsi yang cukup banyak."
-      }
-      optionalIssues in 1..3 -> {
-        val extra = if (optionalUnchecked > 0) " Masih ada $optionalUnchecked item belum dicek." else ""
-        VerdictType.NEGOTIATE to "Item wajib aman, namun ada $optionalIssues minus yang bisa dijadikan bahan nego harga.$extra"
+      optionalIssues > 0 -> {
+        val extra = if (optionalUnchecked > 0) " ($optionalUnchecked item lain juga belum dicek.)" else ""
+        VerdictType.NEGOTIATE to
+          "Keamanan wajib aman, tetapi ditemukan $optionalIssues item lain yang bermasalah untuk bahan negosiasi.$extra"
       }
       optionalUnchecked > 0 -> {
-        VerdictType.INCOMPLETE to "Semua item wajib aman dan belum ada minus, tetapi $optionalUnchecked item pemeriksaan lain belum dicek."
+        VerdictType.INCOMPLETE to
+          "Keamanan wajib aman, tetapi masih ada $optionalUnchecked item lain yang belum dicek."
       }
       else -> {
-        VerdictType.BUY to "Seluruh $totalItems item (termasuk $mandatorySafe item Keamanan Wajib) lolos tanpa masalah."
+        VerdictType.BUY to
+          "Seluruh $totalItems item yang berlaku untuk model ini dinyatakan aman."
       }
     }
 

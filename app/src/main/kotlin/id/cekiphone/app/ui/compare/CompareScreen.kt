@@ -24,8 +24,6 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.cekiphone.app.data.IPhoneSpec
+import id.cekiphone.app.ui.components.ModelPickerDialog
 import id.cekiphone.app.ui.components.PillTag
 
 private data class CompareRowData(
@@ -66,6 +65,34 @@ fun CompareScreen(
 ) {
   val left = specs.firstOrNull { it.id == leftId } ?: specs.firstOrNull()
   val right = specs.firstOrNull { it.id == rightId } ?: specs.getOrNull(1) ?: left
+  var pickingLeft by remember { mutableStateOf(false) }
+  var pickingRight by remember { mutableStateOf(false) }
+
+  if (pickingLeft) {
+    ModelPickerDialog(
+      title = "Pilih Model 1",
+      specs = specs,
+      selectedId = left?.id,
+      onSelect = {
+        pickingLeft = false
+        onSelectLeft(it.id)
+      },
+      onDismiss = { pickingLeft = false },
+    )
+  }
+
+  if (pickingRight) {
+    ModelPickerDialog(
+      title = "Pilih Model 2",
+      specs = specs,
+      selectedId = right?.id,
+      onSelect = {
+        pickingRight = false
+        onSelectRight(it.id)
+      },
+      onDismiss = { pickingRight = false },
+    )
+  }
 
   Column(modifier = Modifier.fillMaxSize()) {
     Surface(
@@ -79,10 +106,7 @@ fun CompareScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Column {
-          Text(
-            text = "Bandingkan Dua Seri",
-            style = MaterialTheme.typography.titleLarge,
-          )
+          Text(text = "Bandingkan Dua Model", style = MaterialTheme.typography.titleLarge)
           Text(
             text = "Baris berbeda ditandai warna agar perubahan cepat terlihat.",
             style = MaterialTheme.typography.bodySmall,
@@ -96,13 +120,7 @@ fun CompareScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            ModelPickerButton(
-              label = "Seri 1",
-              selected = left,
-              specs = specs,
-              onSelect = onSelectLeft,
-              modifier = Modifier.weight(1f),
-            )
+            ModelPickerButton("Model 1", left, { pickingLeft = true }, Modifier.weight(1f))
             IconButton(
               onClick = onSwap,
               modifier = Modifier
@@ -117,13 +135,7 @@ fun CompareScreen(
                 modifier = Modifier.size(20.dp),
               )
             }
-            ModelPickerButton(
-              label = "Seri 2",
-              selected = right,
-              specs = specs,
-              onSelect = onSelectRight,
-              modifier = Modifier.weight(1f),
-            )
+            ModelPickerButton("Model 2", right, { pickingRight = true }, Modifier.weight(1f))
           }
         }
       }
@@ -137,21 +149,28 @@ fun CompareScreen(
         CompareRowData("Kategori", left.category, right.category),
         CompareRowData("Chip", left.chip, right.chip),
         CompareRowData("RAM", left.ram, right.ram),
-        CompareRowData("Tipe Layar", left.displayType, right.displayType),
-        CompareRowData("Detail Layar", left.display, right.display),
+        CompareRowData("Layar", left.display, right.display),
         CompareRowData("Kamera", left.camera, right.camera),
         CompareRowData("Video", left.video, right.video),
+        CompareRowData("Kapasitas", left.storageOptions, right.storageOptions),
+        CompareRowData("Warna", left.colors, right.colors),
         CompareRowData("Port", left.port, right.port),
         CompareRowData("Biometrik", left.biometric, right.biometric),
+        CompareRowData("iOS Maksimal", left.maxIos, right.maxIos),
+        CompareRowData("Nomor Model", left.modelNumbers, right.modelNumbers),
         CompareRowData("Pengisian Daya", left.charging, right.charging),
         CompareRowData("Jaringan", left.network, right.network),
-        CompareRowData("Penyimpanan", left.storageOptions, right.storageOptions),
         CompareRowData(
           "Fitur Utama",
           left.keyFeatures.joinToString("\n• ", prefix = "• "),
           right.keyFeatures.joinToString("\n• ", prefix = "• "),
         ),
         CompareRowData("Tips Bekas", left.buyingTip, right.buyingTip),
+        CompareRowData(
+          "Status Dukungan",
+          left.legacyWarning ?: "Masih didukung / perlu dicek",
+          right.legacyWarning ?: "Masih didukung / perlu dicek",
+        ),
       )
     }
 
@@ -210,36 +229,24 @@ fun CompareScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              Text(
-                text = row.leftValue,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-              )
+              Text(row.leftValue, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
               Box(
                 modifier = Modifier
                   .width(1.dp)
                   .height(20.dp)
                   .background(MaterialTheme.colorScheme.outlineVariant),
               )
-              Text(
-                text = row.rightValue,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-              )
+              Text(row.rightValue, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             }
           }
         }
       }
-
       item(key = "note") {
-        Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = "Catatan: Cocokkan spesifikasi dengan halaman resmi Apple sebelum mengambil keputusan.",
+          text = "Catatan: Cocokkan spesifikasi bertanda \"perlu dicek\" dengan halaman resmi Apple.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+          modifier = Modifier.padding(4.dp),
         )
       }
     }
@@ -250,72 +257,33 @@ fun CompareScreen(
 private fun ModelPickerButton(
   label: String,
   selected: IPhoneSpec,
-  specs: List<IPhoneSpec>,
-  onSelect: (String) -> Unit,
+  onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  var expanded by remember { mutableStateOf(false) }
-
-  Box(modifier = modifier) {
-    Surface(
+  Surface(
+    modifier = modifier
+      .clip(RoundedCornerShape(12.dp))
+      .clickable(onClick = onClick),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    shape = RoundedCornerShape(12.dp),
+  ) {
+    Row(
       modifier = Modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(12.dp))
-        .clickable { expanded = true },
-      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-      shape = RoundedCornerShape(12.dp),
+        .padding(horizontal = 10.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            text = selected.name,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-        Icon(
-          imageVector = Icons.Rounded.ArrowDropDown,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      Column(modifier = Modifier.weight(1f)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+          text = selected.name,
+          style = MaterialTheme.typography.labelLarge,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
-    }
-
-    DropdownMenu(
-      expanded = expanded,
-      onDismissRequest = { expanded = false },
-    ) {
-      specs.forEach { spec ->
-        DropdownMenuItem(
-          text = {
-            Column {
-              Text(spec.name, style = MaterialTheme.typography.bodyMedium)
-              Text(
-                "${spec.year} • ${spec.chip}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          },
-          onClick = {
-            onSelect(spec.id)
-            expanded = false
-          },
-        )
-      }
+      Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
   }
 }

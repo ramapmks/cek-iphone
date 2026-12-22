@@ -1,10 +1,13 @@
 package id.cekiphone.app.ui.result
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,15 +21,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.HourglassEmpty
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,10 +41,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,37 +59,74 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.cekiphone.app.ActiveUnitInfo
-import id.cekiphone.app.data.CheckCategory
 import id.cekiphone.app.data.CheckStatus
 import id.cekiphone.app.data.ChecklistCatalog
+import id.cekiphone.app.data.IPhoneSpec
+import id.cekiphone.app.data.InspectionRecord
 import id.cekiphone.app.data.ScoreResult
-import id.cekiphone.app.data.VerdictType
+import id.cekiphone.app.report.PdfReportGenerator
+import id.cekiphone.app.report.PrivacyMasker
 import id.cekiphone.app.ui.components.verdictPalette
 import id.cekiphone.app.ui.theme.AppTheme
 
 @Composable
 fun ResultScreen(
+  selectedModel: IPhoneSpec?,
   unitInfo: ActiveUnitInfo,
   statuses: Map<String, CheckStatus>,
+  itemNotes: Map<String, String>,
   scoreResult: ScoreResult,
+  maskSensitiveDefault: Boolean,
+  buildRecord: () -> InspectionRecord,
   onSaveToHistory: () -> Unit,
   onReset: () -> Unit,
-  onGoToChecklist: () -> Unit,
+  onBack: () -> Unit,
+  onMessage: (String) -> Unit,
 ) {
+  val context = LocalContext.current
   val semantic = AppTheme.semantic
   val (verdictFg, verdictBg, verdictIcon) = verdictPalette(scoreResult.verdict)
   var showResetDialog by remember { mutableStateOf(false) }
+  var maskSensitive by remember(maskSensitiveDefault) { mutableStateOf(maskSensitiveDefault) }
+
+  val activeItems = remember(selectedModel) { ChecklistCatalog.activeItemsFor(selectedModel) }
+  val sortedItems = remember(activeItems, statuses) {
+    activeItems.sortedBy { item ->
+      when (statuses[item.id] ?: CheckStatus.UNCHECKED) {
+        CheckStatus.ISSUE -> 0
+        CheckStatus.UNCHECKED -> 1
+        CheckStatus.SAFE -> 2
+      }
+    }
+  }
+
+  val savePdfLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/pdf"),
+  ) { uri ->
+    if (uri != null) {
+      try {
+        val record = buildRecord()
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+          PdfReportGenerator.writePdf(record, selectedModel, maskSensitive, out)
+        }
+        onMessage("Laporan PDF berhasil disimpan.")
+      } catch (e: Exception) {
+        onMessage("Gagal menyimpan PDF: ${e.message}")
+      }
+    }
+  }
 
   if (showResetDialog) {
     AlertDialog(
       onDismissRequest = { showResetDialog = false },
       title = { Text("Mulai cek unit baru?") },
-      text = { Text("Seluruh pilihan saat ini akan direset ke Belum dicek.") },
+      text = { Text("Seluruh pilihan dan catatan saat ini akan direset ke Belum Dicek.") },
       confirmButton = {
         TextButton(
           onClick = {
@@ -103,22 +148,28 @@ fun ResultScreen(
       color = MaterialTheme.colorScheme.surface,
       tonalElevation = 1.dp,
     ) {
-      Column(
+      Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 14.dp),
+          .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(
-          text = "Hasil & Skor Pemeriksaan",
-          style = MaterialTheme.typography.titleLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-          text = unitInfo.unitName.ifBlank { "Unit belum diberi nama" } +
-            if (unitInfo.storage.isNotBlank()) " • ${unitInfo.storage}" else "",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        IconButton(onClick = onBack) {
+          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali ke Checklist")
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Hasil & Skor Pemeriksaan",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = (unitInfo.unitName.ifBlank { selectedModel?.name ?: "Unit" }) +
+              if (unitInfo.storage.isNotBlank()) " • ${unitInfo.storage}" else "",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
     }
 
@@ -180,31 +231,13 @@ fun ResultScreen(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          StatTile(
-            label = "Aman",
-            value = scoreResult.safeCount.toString(),
-            fg = semantic.safe,
-            bg = semantic.safeContainer,
-            modifier = Modifier.weight(1f),
-          )
-          StatTile(
-            label = "Bermasalah",
-            value = scoreResult.issueCount.toString(),
-            fg = semantic.danger,
-            bg = semantic.dangerContainer,
-            modifier = Modifier.weight(1f),
-          )
-          StatTile(
-            label = "Belum dicek",
-            value = scoreResult.uncheckedCount.toString(),
-            fg = semantic.neutral,
-            bg = semantic.neutralContainer,
-            modifier = Modifier.weight(1f),
-          )
+          StatTile("Aman", scoreResult.safeCount.toString(), semantic.safe, semantic.safeContainer, Modifier.weight(1f))
+          StatTile("Bermasalah", scoreResult.issueCount.toString(), semantic.danger, semantic.dangerContainer, Modifier.weight(1f))
+          StatTile("Belum Dicek", scoreResult.uncheckedCount.toString(), semantic.neutral, semantic.neutralContainer, Modifier.weight(1f))
         }
       }
 
-      // Actions
+      // Save & Reset actions
       item(key = "actions") {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -215,11 +248,7 @@ fun ResultScreen(
             modifier = Modifier.weight(1.3f),
             shape = RoundedCornerShape(12.dp),
           ) {
-            Icon(
-              imageVector = Icons.Rounded.BookmarkAdd,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
+            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text("Simpan Riwayat")
           }
@@ -228,20 +257,111 @@ fun ResultScreen(
             modifier = Modifier.weight(1f),
             shape = RoundedCornerShape(12.dp),
           ) {
-            Icon(
-              imageVector = Icons.Rounded.RestartAlt,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-            )
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text("Unit Baru")
           }
         }
       }
 
+      // PDF, Cetak & Bagikan
+      item(key = "export") {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          shape = RoundedCornerShape(14.dp),
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text("Laporan PDF (A4)", style = MaterialTheme.typography.titleSmall)
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable { maskSensitive = !maskSensitive },
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.PrivacyTip,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                  Text("Samarkan IMEI & Nomor Seri", style = MaterialTheme.typography.bodyMedium)
+                  val preview = if (unitInfo.imei.isNotBlank()) {
+                    "IMEI: ${PrivacyMasker.maskLast4(unitInfo.imei, maskSensitive)}"
+                  } else {
+                    "Hanya 4 digit terakhir terlihat"
+                  }
+                  Text(
+                    text = preview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Switch(checked = maskSensitive, onCheckedChange = { maskSensitive = it })
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              OutlinedButton(
+                onClick = { savePdfLauncher.launch(PdfReportGenerator.buildFileName(buildRecord())) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+              ) {
+                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Simpan PDF", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+              }
+              OutlinedButton(
+                onClick = {
+                  runCatching {
+                    PdfReportGenerator.printReport(context, buildRecord(), selectedModel, maskSensitive)
+                  }.onFailure { onMessage("Gagal membuka cetak: ${it.message}") }
+                },
+                modifier = Modifier.weight(0.9f),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+              ) {
+                Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Cetak", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+              }
+              Button(
+                onClick = {
+                  runCatching {
+                    PdfReportGenerator.shareReport(context, buildRecord(), selectedModel, maskSensitive)
+                  }.onFailure { onMessage("Gagal membagikan PDF: ${it.message}") }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+              ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Bagikan", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+              }
+            }
+          }
+        }
+      }
+
       // Mandatory Security Gate Breakdown
       item(key = "mandatory_gate") {
-        val mandatoryItems = remember { ChecklistCatalog.items.filter { it.isMandatory } }
+        val mandatoryItems = activeItems.filter { it.isMandatory }
         Card(
           colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -254,23 +374,13 @@ fun ResultScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Rounded.Security,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-              )
+              Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
               Spacer(modifier = Modifier.width(8.dp))
               Text(
-                text = "Gerbang Keamanan Wajib (${scoreResult.mandatorySafe}/${scoreResult.mandatoryTotal})",
+                text = "Keamanan Wajib (${scoreResult.mandatorySafe}/${scoreResult.mandatoryTotal})",
                 style = MaterialTheme.typography.titleSmall,
               )
             }
-            Text(
-              text = "Gagal satu = Jangan Beli. Belum dicek = tidak akan pernah berstatus Layak Beli.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             mandatoryItems.forEach { item ->
               val st = statuses[item.id] ?: CheckStatus.UNCHECKED
@@ -284,79 +394,17 @@ fun ResultScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-                Text(
-                  text = item.title,
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.weight(1f),
-                )
-                Text(
-                  text = st.label,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = color,
-                  fontWeight = FontWeight.Bold,
-                )
+                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+                Text(item.resolvedTitle(selectedModel), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(st.label, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
               }
             }
           }
         }
       }
 
-      // Issues list (for negotiation!)
-      if (scoreResult.issueTitles.isNotEmpty()) {
-        item(key = "issues") {
-          Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, semantic.danger.copy(alpha = 0.4f)),
-            shape = RoundedCornerShape(14.dp),
-          ) {
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                  imageVector = Icons.Rounded.WarningAmber,
-                  contentDescription = null,
-                  tint = semantic.danger,
-                  modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                  text = "Catatan Bermasalah (${scoreResult.issueTitles.size})",
-                  style = MaterialTheme.typography.titleSmall,
-                  color = semantic.danger,
-                )
-              }
-              scoreResult.issueTitles.forEach { title ->
-                Row(
-                  verticalAlignment = Alignment.Top,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .padding(top = 7.dp)
-                      .size(6.dp)
-                      .clip(CircleShape)
-                      .background(semantic.danger),
-                  )
-                  Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // Category breakdown
-      item(key = "categories") {
+      // All items (issues on top)
+      item(key = "all_items") {
         Card(
           colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -366,141 +414,76 @@ fun ResultScreen(
             modifier = Modifier
               .fillMaxWidth()
               .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Text(
-              text = "Rincian per Kategori",
-              style = MaterialTheme.typography.titleSmall,
-            )
-            CheckCategory.entries.forEach { category ->
-              val catItems = ChecklistCatalog.items.filter { it.category == category }
-              val safe = catItems.count { statuses[it.id] == CheckStatus.SAFE }
-              val issues = catItems.count { statuses[it.id] == CheckStatus.ISSUE }
-              val ratio = if (catItems.isEmpty()) 0f else safe.toFloat() / catItems.size.toFloat()
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Semua Item (Bermasalah Paling Atas)", style = MaterialTheme.typography.titleSmall)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            sortedItems.forEach { item ->
+              val st = statuses[item.id] ?: CheckStatus.UNCHECKED
+              val note = itemNotes[item.id].orEmpty().trim()
+              val color = when (st) {
+                CheckStatus.SAFE -> semantic.safe
+                CheckStatus.ISSUE -> semantic.danger
+                CheckStatus.UNCHECKED -> semantic.neutral
+              }
+              Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.Top,
                 ) {
                   Text(
-                    text = category.title,
+                    text = item.resolvedTitle(selectedModel),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (st == CheckStatus.ISSUE) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier.weight(1f),
                   )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(st.label, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
+                }
+                if (note.isNotBlank()) {
                   Text(
-                    text = buildString {
-                      append("$safe/${catItems.size} aman")
-                      if (issues > 0) append(" • $issues masalah")
-                    },
+                    text = "Catatan: $note",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (issues > 0) semantic.danger else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
-                LinearProgressIndicator(
-                  progress = { ratio },
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(999.dp)),
-                  strokeCap = StrokeCap.Round,
-                  color = when {
-                    issues > 0 -> semantic.danger
-                    safe == catItems.size -> semantic.safe
-                    else -> MaterialTheme.colorScheme.primary
-                  },
-                  trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                )
               }
             }
           }
         }
-      }
-
-      if (scoreResult.verdict == VerdictType.INCOMPLETE) {
-        item(key = "finish_cta") {
-          OutlinedButton(
-            onClick = onGoToChecklist,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-          ) {
-            Text("Lanjutkan Checklist")
-          }
-        }
-      }
-
-      item(key = "scoring_note") {
-        Text(
-          text = "Skor dihitung dari persentase item berstatus Aman terhadap total ${scoreResult.totalItems} item. Hasil ini adalah panduan manual, bukan diagnosis otomatis.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          textAlign = TextAlign.Center,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        )
       }
     }
   }
 }
 
 @Composable
-private fun ScoreGauge(
-  score: Int,
-  color: Color,
-  trackColor: Color,
-) {
+private fun ScoreGauge(score: Int, color: Color, trackColor: Color) {
   val animatedSweep by animateFloatAsState(
     targetValue = (score / 100f) * 360f,
     animationSpec = tween(durationMillis = 550),
     label = "scoreSweep",
   )
 
-  Box(
-    modifier = Modifier.size(116.dp),
-    contentAlignment = Alignment.Center,
-  ) {
+  Box(modifier = Modifier.size(116.dp), contentAlignment = Alignment.Center) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val stroke = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round)
-      drawArc(
-        color = trackColor,
-        startAngle = 0f,
-        sweepAngle = 360f,
-        useCenter = false,
-        style = stroke,
-      )
-      drawArc(
-        color = color,
-        startAngle = -90f,
-        sweepAngle = animatedSweep,
-        useCenter = false,
-        style = stroke,
-      )
+      drawArc(color = trackColor, startAngle = 0f, sweepAngle = 360f, useCenter = false, style = stroke)
+      drawArc(color = color, startAngle = -90f, sweepAngle = animatedSweep, useCenter = false, style = stroke)
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Text(
-        text = "$score",
-        fontSize = 34.sp,
-        fontWeight = FontWeight.Bold,
-        color = color,
-        lineHeight = 36.sp,
-      )
-      Text(
-        text = "/ 100",
-        style = MaterialTheme.typography.labelSmall,
-        color = color.copy(alpha = 0.8f),
-      )
+      Text(text = "$score", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = color, lineHeight = 36.sp)
+      Text(text = "/ 100", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.8f))
     }
   }
 }
 
 @Composable
-private fun StatTile(
-  label: String,
-  value: String,
-  fg: Color,
-  bg: Color,
-  modifier: Modifier = Modifier,
-) {
+private fun StatTile(label: String, value: String, fg: Color, bg: Color, modifier: Modifier = Modifier) {
   Column(
     modifier = modifier
       .clip(RoundedCornerShape(12.dp))
@@ -508,16 +491,7 @@ private fun StatTile(
       .padding(vertical = 12.dp, horizontal = 8.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Text(
-      text = value,
-      style = MaterialTheme.typography.headlineSmall,
-      color = fg,
-    )
-    Text(
-      text = label,
-      style = MaterialTheme.typography.labelSmall,
-      color = fg,
-      fontWeight = FontWeight.Medium,
-    )
+    Text(text = value, style = MaterialTheme.typography.headlineSmall, color = fg)
+    Text(text = label, style = MaterialTheme.typography.labelSmall, color = fg, fontWeight = FontWeight.Medium)
   }
 }
