@@ -20,12 +20,14 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
+import id.cekiphone.app.data.AppLanguage
 import id.cekiphone.app.data.CheckStatus
 import id.cekiphone.app.data.ChecklistCatalog
 import id.cekiphone.app.data.IPhoneSpec
 import id.cekiphone.app.data.InspectionRecord
 import id.cekiphone.app.data.ScoreCalculator
 import id.cekiphone.app.data.VerdictType
+import id.cekiphone.app.ui.i18n.stringsFor
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
@@ -66,8 +68,9 @@ object PdfReportGenerator {
     model: IPhoneSpec?,
     maskSensitive: Boolean,
     outputStream: OutputStream,
+    language: AppLanguage = AppLanguage.INDONESIAN,
   ) {
-    val document = createPdfDocument(record, model, maskSensitive)
+    val document = createPdfDocument(record, model, maskSensitive, language)
     try {
       document.writeTo(outputStream)
     } finally {
@@ -80,6 +83,7 @@ object PdfReportGenerator {
     record: InspectionRecord,
     model: IPhoneSpec?,
     maskSensitive: Boolean,
+    language: AppLanguage = AppLanguage.INDONESIAN,
   ) {
     val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
     // Bersihkan file laporan lama agar cache tetap ringan
@@ -90,7 +94,7 @@ object PdfReportGenerator {
     }
     val file = File(reportsDir, buildFileName(record))
     FileOutputStream(file).use { out ->
-      writePdf(record, model, maskSensitive, out)
+      writePdf(record, model, maskSensitive, out, language)
     }
     val uri = FileProvider.getUriForFile(
       context,
@@ -100,14 +104,20 @@ object PdfReportGenerator {
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
       type = "application/pdf"
       putExtra(Intent.EXTRA_STREAM, uri)
-      putExtra(Intent.EXTRA_SUBJECT, "Laporan Cek iPhone - ${record.unitName}")
+      putExtra(Intent.EXTRA_SUBJECT, "Cek iPhone Report - ${record.unitName}")
       putExtra(
         Intent.EXTRA_TEXT,
-        "Terlampir laporan hasil pemeriksaan ${record.unitName}.",
+        if (language == AppLanguage.ENGLISH) "Attached inspection report for ${record.unitName}."
+        else "Terlampir laporan hasil pemeriksaan ${record.unitName}.",
       )
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(shareIntent, "Bagikan Laporan PDF"))
+    context.startActivity(
+      Intent.createChooser(
+        shareIntent,
+        if (language == AppLanguage.ENGLISH) "Share PDF Report" else "Bagikan Laporan PDF",
+      ),
+    )
   }
 
   fun printReport(
@@ -115,6 +125,7 @@ object PdfReportGenerator {
     record: InspectionRecord,
     model: IPhoneSpec?,
     maskSensitive: Boolean,
+    language: AppLanguage = AppLanguage.INDONESIAN,
   ) {
     val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
     val jobName = "Laporan Cek iPhone - ${record.unitName}"
@@ -150,7 +161,7 @@ object PdfReportGenerator {
             return
           }
           val bytes = cachedBytes ?: java.io.ByteArrayOutputStream().use { baos ->
-            writePdf(record, model, maskSensitive, baos)
+            writePdf(record, model, maskSensitive, baos, language)
             baos.toByteArray()
           }.also { cachedBytes = it }
 
@@ -160,7 +171,7 @@ object PdfReportGenerator {
           }
           callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
         } catch (e: Exception) {
-          callback.onWriteFailed(e.message ?: "Gagal mencetak PDF")
+          callback.onWriteFailed(e.message ?: "Failed to print PDF")
         }
       }
     }
@@ -175,7 +186,10 @@ object PdfReportGenerator {
     record: InspectionRecord,
     model: IPhoneSpec?,
     maskSensitive: Boolean,
+    language: AppLanguage,
   ): PdfDocument {
+    val s = stringsFor(language)
+    val isEn = language == AppLanguage.ENGLISH
     val activeItems = ChecklistCatalog.activeItemsFor(model)
     val scoreResult = ScoreCalculator.evaluate(record.statuses, model = model, items = activeItems)
 
@@ -191,15 +205,16 @@ object PdfReportGenerator {
       .mapIndexed { idx, item ->
         RenderItem(
           number = idx + 1,
-          categoryTitle = item.category.title,
-          title = item.resolvedTitle(model),
+          categoryTitle = s.categoryTitle(item.category),
+          title = s.itemTitle(item.id, item.resolvedTitle(model)),
           status = record.statuses[item.id] ?: CheckStatus.UNCHECKED,
           isMandatory = item.isMandatory,
           note = record.itemNotes[item.id].orEmpty().trim(),
         )
       }
 
-    val dateLabel = SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag("id-ID"))
+    val localeTag = if (isEn) "en-US" else "id-ID"
+    val dateLabel = SimpleDateFormat("dd MMMM yyyy, HH:mm", Locale.forLanguageTag(localeTag))
       .format(Date(record.timestampMillis))
 
     val document = PdfDocument()
@@ -267,8 +282,8 @@ object PdfReportGenerator {
 
     fun drawFooter(c: Canvas, num: Int) {
       c.drawLine(MARGIN_X, PAGE_HEIGHT - 30f, PAGE_WIDTH - MARGIN_X, PAGE_HEIGHT - 30f, strokePaint)
-      val leftText = "Cek iPhone (Offline) • Panduan Pemeriksaan Manual"
-      val rightText = "Halaman $num"
+      val leftText = if (isEn) "Cek iPhone (Offline) • Manual Inspection Report • by ramapmks" else "Cek iPhone (Offline) • Laporan Pemeriksaan Manual • oleh ramapmks"
+      val rightText = if (isEn) "Page $num" else "Halaman $num"
       c.drawText(leftText, MARGIN_X, PAGE_HEIGHT - 18f, footerPaint)
       val rw = footerPaint.measureText(rightText)
       c.drawText(rightText, PAGE_WIDTH - MARGIN_X - rw, PAGE_HEIGHT - 18f, footerPaint)
@@ -283,7 +298,8 @@ object PdfReportGenerator {
       canvas = currentPage.canvas
       canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), PAGE_HEIGHT.toFloat(), bgPaint)
       y = MARGIN_TOP
-      canvas.drawText("Laporan Pemeriksaan iPhone Bekas (lanjutan) — ${record.unitName}", MARGIN_X, y + 8f, smallPaint)
+      val contTitle = if (isEn) "Used iPhone Inspection Report (continued) — ${record.unitName}" else "Laporan Pemeriksaan iPhone Bekas (lanjutan) — ${record.unitName}"
+      canvas.drawText(contTitle, MARGIN_X, y + 8f, smallPaint)
       y += 18f
       canvas.drawLine(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y, strokePaint)
       y += 12f
@@ -304,10 +320,15 @@ object PdfReportGenerator {
     fillPaint.color = accentColor
     canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 4f, fillPaint)
     y += 22f
-    canvas.drawText("Laporan Pemeriksaan iPhone Bekas", MARGIN_X, y, titlePaint)
+    canvas.drawText(if (isEn) "Used iPhone Inspection Report" else "Laporan Pemeriksaan iPhone Bekas", MARGIN_X, y, titlePaint)
     y += 16f
-    canvas.drawText("Tanggal & Jam: $dateLabel", MARGIN_X, y, smallPaint)
-    val privacyNote = if (maskSensitive) "IMEI & Nomor Seri disamarkan (4 digit terakhir)" else "IMEI & Nomor Seri ditampilkan penuh"
+    canvas.drawText(if (isEn) "Date & Time: $dateLabel" else "Tanggal & Jam: $dateLabel", MARGIN_X, y, smallPaint)
+    val privacyNote = when {
+      maskSensitive && isEn -> "IMEI & Serial masked (last 4 digits)"
+      maskSensitive -> "IMEI & Nomor Seri disamarkan (4 digit terakhir)"
+      isEn -> "IMEI & Serial shown in full"
+      else -> "IMEI & Nomor Seri ditampilkan penuh"
+    }
     val pnw = smallPaint.measureText(privacyNote)
     canvas.drawText(privacyNote, PAGE_WIDTH - MARGIN_X - pnw, y, smallPaint)
     y += 14f
@@ -321,7 +342,16 @@ object PdfReportGenerator {
       VerdictType.DONT_BUY -> dangerColor to dangerBg
       VerdictType.INCOMPLETE -> neutralColor to neutralBg
     }
-    val reasonLayout = staticLayout(scoreResult.reason, bodyPaint, (CONTENT_WIDTH - 130f).toInt())
+    val localizedReason = s.verdictReason(
+      verdict = scoreResult.verdict,
+      mandatoryIssues = scoreResult.mandatoryIssues,
+      mandatoryUnchecked = scoreResult.mandatoryUnchecked,
+      optionalIssues = scoreResult.issueCount - scoreResult.mandatoryIssues,
+      optionalUnchecked = scoreResult.uncheckedCount - scoreResult.mandatoryUnchecked,
+      totalItems = scoreResult.totalItems,
+      idFallback = scoreResult.reason,
+    )
+    val reasonLayout = staticLayout(localizedReason, bodyPaint, (CONTENT_WIDTH - 130f).toInt())
     val verdictBoxHeight = maxOf(56f, 34f + reasonLayout.height)
     fillPaint.color = vBg
     val vRect = RectF(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + verdictBoxHeight)
@@ -335,7 +365,8 @@ object PdfReportGenerator {
       textSize = 14f
       typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
-    canvas.drawText("KESIMPULAN: ${scoreResult.verdict.title.uppercase(Locale.ROOT)}", MARGIN_X + 12f, y + 20f, vTitlePaint)
+    val verdictPrefix = if (isEn) "VERDICT" else "KESIMPULAN"
+    canvas.drawText("$verdictPrefix: ${s.verdictTitle(scoreResult.verdict).uppercase(Locale.ROOT)}", MARGIN_X + 12f, y + 20f, vTitlePaint)
     canvas.save()
     canvas.translate(MARGIN_X + 12f, y + 28f)
     reasonLayout.draw(canvas)
@@ -349,13 +380,13 @@ object PdfReportGenerator {
     }
     val sw = scorePaint.measureText(scoreText)
     canvas.drawText(scoreText, PAGE_WIDTH - MARGIN_X - 14f - sw, y + 28f, scorePaint)
-    val subCounts = "${scoreResult.safeCount} Aman • ${scoreResult.issueCount} Masalah • ${scoreResult.uncheckedCount} Belum"
+    val subCounts = "${scoreResult.safeCount} ${s.safe} • ${scoreResult.issueCount} ${s.issueShort} • ${scoreResult.uncheckedCount} ${s.uncheckedShort}"
     val scw = smallPaint.measureText(subCounts)
     canvas.drawText(subCounts, PAGE_WIDTH - MARGIN_X - 14f - scw, y + 43f, smallPaint)
     y += verdictBoxHeight + 16f
 
     // 3. DATA UNIT & BATERAI
-    canvas.drawText("DATA UNIT & BATERAI", MARGIN_X, y, sectionPaint)
+    canvas.drawText(if (isEn) "UNIT & BATTERY DETAILS" else "DATA UNIT & BATERAI", MARGIN_X, y, sectionPaint)
     y += 8f
     val maskedImei = PrivacyMasker.maskLast4(record.imei, maskSensitive)
     val maskedSerial = PrivacyMasker.maskLast4(record.serialNumber, maskSensitive)
@@ -367,18 +398,18 @@ object PdfReportGenerator {
         append("-")
       }
       if (record.batteryCycles.isNotBlank()) {
-        append("  |  Siklus: ${record.batteryCycles.trim()}")
+        append(if (isEn) "  |  Cycles: ${record.batteryCycles.trim()}" else "  |  Siklus: ${record.batteryCycles.trim()}")
       }
     }
     val infoPairs = listOf(
-      "Model / Unit" to record.unitName.ifBlank { "-" },
-      "Kapasitas" to record.storage.ifBlank { "-" },
-      "Warna" to record.color.ifBlank { "-" },
-      "Harga Penawaran" to record.offerPrice.ifBlank { "-" },
-      "Nama Penjual" to record.sellerName.ifBlank { "-" },
-      "Kesehatan Baterai" to batteryText,
+      (if (isEn) "Model / Unit" else "Model / Unit") to record.unitName.ifBlank { "-" },
+      (if (isEn) "Storage" else "Kapasitas") to record.storage.ifBlank { "-" },
+      (if (isEn) "Color" else "Warna") to record.color.ifBlank { "-" },
+      (if (isEn) "Offer Price" else "Harga Penawaran") to record.offerPrice.ifBlank { "-" },
+      (if (isEn) "Seller Name" else "Nama Penjual") to record.sellerName.ifBlank { "-" },
+      (if (isEn) "Battery Health" else "Kesehatan Baterai") to batteryText,
       "IMEI" to maskedImei,
-      "Nomor Seri" to maskedSerial,
+      (if (isEn) "Serial Number" else "Nomor Seri") to maskedSerial,
     )
     val rowH = 18f
     val infoBoxH = ((infoPairs.size + 1) / 2) * rowH + 14f
@@ -416,7 +447,10 @@ object PdfReportGenerator {
 
     // 4. SEMUA ITEM CHECKLIST (bermasalah diurutkan paling atas)
     ensureSpace(40f)
-    canvas.drawText("RINCIAN CHECKLIST (Item Bermasalah di Paling Atas)", MARGIN_X, y, sectionPaint)
+    canvas.drawText(
+      if (isEn) "CHECKLIST DETAILS (Issues Listed First)" else "RINCIAN CHECKLIST (Item Bermasalah di Paling Atas)",
+      MARGIN_X, y, sectionPaint,
+    )
     y += 10f
 
     // Header tabel
@@ -428,18 +462,18 @@ object PdfReportGenerator {
       typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
     canvas.drawText("#", MARGIN_X + 6f, y + 13.5f, thPaint)
-    canvas.drawText("Item Pemeriksaan & Catatan", MARGIN_X + 26f, y + 13.5f, thPaint)
+    canvas.drawText(if (isEn) "Inspection Item & Note" else "Item Pemeriksaan & Catatan", MARGIN_X + 26f, y + 13.5f, thPaint)
     canvas.drawText("Status", PAGE_WIDTH - MARGIN_X - 74f, y + 13.5f, thPaint)
     y += 20f
 
     sortedItems.forEach { item ->
       val textWidth = (CONTENT_WIDTH - 115f).toInt()
-      val titlePrefix = if (item.isMandatory) "[WAJIB] " else ""
+      val titlePrefix = if (item.isMandatory) "[${s.mandatoryBadge}] " else ""
       val itemTitleLayout = staticLayout("$titlePrefix${item.title}", bodyBoldPaint, textWidth)
       val metaText = buildString {
         append(item.categoryTitle)
         if (item.note.isNotBlank()) {
-          append("\nCatatan: ${item.note}")
+          append("\n${s.notePrefix} ${item.note}")
         }
       }
       val metaLayout = staticLayout(metaText, smallPaint, textWidth)
@@ -474,7 +508,7 @@ object PdfReportGenerator {
         textSize = 8.5f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
       }
-      canvas.drawText(item.status.label, PAGE_WIDTH - MARGIN_X - 74f, y + 15f, stPaint)
+      canvas.drawText(s.statusLabel(item.status), PAGE_WIDTH - MARGIN_X - 74f, y + 15f, stPaint)
       y += neededH
     }
 
@@ -482,18 +516,21 @@ object PdfReportGenerator {
 
     // 5. BLOK PENJUAL, HARGA & TANDA TANGAN
     ensureSpace(125f)
-    canvas.drawText("PENGESAHAN TRANSAKSI", MARGIN_X, y, sectionPaint)
+    canvas.drawText(if (isEn) "TRANSACTION SIGN-OFF" else "PENGESAHAN TRANSAKSI", MARGIN_X, y, sectionPaint)
     y += 10f
-    canvas.drawText("Nama Penjual: ${record.sellerName.ifBlank { "_______________________" }}", MARGIN_X, y + 12f, bodyPaint)
-    val priceLine = "Harga Disepakati: ${record.offerPrice.ifBlank { "Rp _________________" }}"
+    canvas.drawText(
+      (if (isEn) "Seller Name: " else "Nama Penjual: ") + record.sellerName.ifBlank { "_______________________" },
+      MARGIN_X, y + 12f, bodyPaint,
+    )
+    val priceLine = (if (isEn) "Agreed Price: " else "Harga Disepakati: ") + record.offerPrice.ifBlank { "Rp _________________" }
     val pw = bodyPaint.measureText(priceLine)
     canvas.drawText(priceLine, PAGE_WIDTH - MARGIN_X - pw, y + 12f, bodyPaint)
     y += 30f
 
     val sigBoxW = (CONTENT_WIDTH - 40f) / 2f
     val sigY = y
-    canvas.drawText("Pembeli,", MARGIN_X + 20f, sigY, bodyBoldPaint)
-    canvas.drawText("Penjual,", MARGIN_X + sigBoxW + 60f, sigY, bodyBoldPaint)
+    canvas.drawText(if (isEn) "Buyer," else "Pembeli,", MARGIN_X + 20f, sigY, bodyBoldPaint)
+    canvas.drawText(if (isEn) "Seller," else "Penjual,", MARGIN_X + sigBoxW + 60f, sigY, bodyBoldPaint)
     val lineY = sigY + 56f
     canvas.drawLine(MARGIN_X + 12f, lineY, MARGIN_X + sigBoxW - 12f, lineY, strokePaint)
     canvas.drawLine(MARGIN_X + sigBoxW + 52f, lineY, PAGE_WIDTH - MARGIN_X - 12f, lineY, strokePaint)

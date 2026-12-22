@@ -16,6 +16,7 @@ class SettingsRepository(private val context: Context) {
   private object Keys {
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val MASK_SENSITIVE = booleanPreferencesKey("mask_sensitive_default")
+    val APP_LANGUAGE = stringPreferencesKey("app_language")
   }
 
   // Default tema: Terang (LIGHT)
@@ -30,6 +31,13 @@ class SettingsRepository(private val context: Context) {
     prefs[Keys.MASK_SENSITIVE] ?: true
   }
 
+  // Default bahasa: Bahasa Indonesia
+  val appLanguage: Flow<AppLanguage> = context.settingsDataStore.data.map { prefs ->
+    val raw = prefs[Keys.APP_LANGUAGE]
+    runCatching { if (raw != null) AppLanguage.valueOf(raw) else AppLanguage.INDONESIAN }
+      .getOrDefault(AppLanguage.INDONESIAN)
+  }
+
   suspend fun setThemeMode(mode: ThemeMode) {
     context.settingsDataStore.edit { prefs ->
       prefs[Keys.THEME_MODE] = mode.name
@@ -39,6 +47,12 @@ class SettingsRepository(private val context: Context) {
   suspend fun setMaskSensitiveByDefault(enabled: Boolean) {
     context.settingsDataStore.edit { prefs ->
       prefs[Keys.MASK_SENSITIVE] = enabled
+    }
+  }
+
+  suspend fun setAppLanguage(language: AppLanguage) {
+    context.settingsDataStore.edit { prefs ->
+      prefs[Keys.APP_LANGUAGE] = language.name
     }
   }
 }

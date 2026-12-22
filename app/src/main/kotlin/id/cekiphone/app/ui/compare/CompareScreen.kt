@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import id.cekiphone.app.data.IPhoneSpec
 import id.cekiphone.app.ui.components.ModelPickerDialog
 import id.cekiphone.app.ui.components.PillTag
+import id.cekiphone.app.ui.i18n.AppThemeStrings
 
 private data class CompareRowData(
   val label: String,
@@ -63,6 +64,7 @@ fun CompareScreen(
   onSelectRight: (String) -> Unit,
   onSwap: () -> Unit,
 ) {
+  val s = AppThemeStrings.current
   val left = specs.firstOrNull { it.id == leftId } ?: specs.firstOrNull()
   val right = specs.firstOrNull { it.id == rightId } ?: specs.getOrNull(1) ?: left
   var pickingLeft by remember { mutableStateOf(false) }
@@ -106,9 +108,9 @@ fun CompareScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Column {
-          Text(text = "Bandingkan Dua Model", style = MaterialTheme.typography.titleLarge)
+          Text(text = s.compareTitle, style = MaterialTheme.typography.titleLarge)
           Text(
-            text = "Baris berbeda ditandai warna agar perubahan cepat terlihat.",
+            text = s.compareSubtitle,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -120,7 +122,7 @@ fun CompareScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            ModelPickerButton("Model 1", left, { pickingLeft = true }, Modifier.weight(1f))
+            ModelPickerButton(s.model1Label, left, { pickingLeft = true }, Modifier.weight(1f))
             IconButton(
               onClick = onSwap,
               modifier = Modifier
@@ -135,7 +137,7 @@ fun CompareScreen(
                 modifier = Modifier.size(20.dp),
               )
             }
-            ModelPickerButton("Model 2", right, { pickingRight = true }, Modifier.weight(1f))
+            ModelPickerButton(s.model2Label, right, { pickingRight = true }, Modifier.weight(1f))
           }
         }
       }
@@ -218,7 +220,7 @@ fun CompareScreen(
               )
               if (highlight) {
                 PillTag(
-                  text = "Berbeda",
+                  text = s.differentBadge,
                   containerColor = MaterialTheme.colorScheme.primaryContainer,
                   contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
@@ -243,7 +245,7 @@ fun CompareScreen(
       }
       item(key = "note") {
         Text(
-          text = "Catatan: Cocokkan spesifikasi bertanda \"perlu dicek\" dengan halaman resmi Apple.",
+          text = s.compareNote,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(4.dp),

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import id.cekiphone.app.data.IPhoneSpec
 import id.cekiphone.app.data.VerdictType
+import id.cekiphone.app.ui.i18n.AppThemeStrings
 import id.cekiphone.app.ui.theme.AppTheme
 
 @Composable
@@ -63,6 +64,7 @@ fun VerdictBadge(
   verdict: VerdictType,
   modifier: Modifier = Modifier,
 ) {
+  val s = AppThemeStrings.current
   val (fg, bg, icon) = verdictPalette(verdict)
   Row(
     modifier = modifier
@@ -80,7 +82,7 @@ fun VerdictBadge(
     )
     Spacer(modifier = Modifier.width(5.dp))
     Text(
-      text = verdict.title,
+      text = s.verdictTitle(verdict),
       style = MaterialTheme.typography.labelMedium,
       fontWeight = FontWeight.Bold,
       color = fg,
@@ -118,6 +120,7 @@ fun ModelPickerDialog(
   onSelect: (IPhoneSpec) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val s = AppThemeStrings.current
   var search by remember { mutableStateOf("") }
   val filtered = remember(specs, search) {
     val q = search.trim()
@@ -141,7 +144,7 @@ fun ModelPickerDialog(
         OutlinedTextField(
           value = search,
           onValueChange = { search = it },
-          placeholder = { Text("Cari model / tahun / Axxxx...") },
+          placeholder = { Text(s.pickModelSearch) },
           singleLine = true,
           leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
           trailingIcon = {
@@ -194,7 +197,7 @@ fun ModelPickerDialog(
       }
     },
     confirmButton = {
-      TextButton(onClick = onDismiss) { Text("Tutup") }
+      TextButton(onClick = onDismiss) { Text(s.close) }
     },
   )
 }

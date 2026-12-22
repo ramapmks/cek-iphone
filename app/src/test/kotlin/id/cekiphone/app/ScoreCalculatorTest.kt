@@ -1,11 +1,16 @@
 package id.cekiphone.app
 
+import id.cekiphone.app.data.AppLanguage
+import id.cekiphone.app.data.BackupManager
 import id.cekiphone.app.data.CheckStatus
 import id.cekiphone.app.data.ChecklistCatalog
 import id.cekiphone.app.data.IPhoneSpec
+import id.cekiphone.app.data.InspectionRecord
 import id.cekiphone.app.data.ScoreCalculator
+import id.cekiphone.app.data.ThemeMode
 import id.cekiphone.app.data.VerdictType
 import id.cekiphone.app.report.PrivacyMasker
+import id.cekiphone.app.ui.i18n.stringsFor
 import java.io.File
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -131,5 +136,50 @@ class ScoreCalculatorTest {
     requiredIds.forEach { assertTrue("Model hilang: $it", it in ids) }
     assertNotNull(specs.first { it.id == "iphone-6" }.legacyWarning)
     assertTrue(specs.first { it.id == "iphone-17" }.needsVerification)
+  }
+
+  @Test
+  fun backupManager_roundTripAndMergeWorkCorrectly() {
+    val rec1 = InspectionRecord(
+      id = "r1",
+      timestampMillis = 1000L,
+      modelId = "iphone-15",
+      unitName = "iPhone 15 A",
+      storage = "128 GB",
+      offerPrice = "Rp 9.000.000",
+      notes = "Bagus",
+      score = 100,
+      verdictName = VerdictType.BUY.name,
+      statuses = mapOf("sec_icloud" to CheckStatus.SAFE),
+    )
+    val encoded = BackupManager.encodeBackup(
+      history = listOf(rec1),
+      themeMode = ThemeMode.DARK,
+      maskSensitiveByDefault = false,
+      language = AppLanguage.ENGLISH,
+      nowMillis = 2000L,
+    )
+    val decoded = BackupManager.decodeBackup(encoded).getOrThrow()
+    assertEquals(ThemeMode.DARK, decoded.themeMode)
+    assertEquals(false, decoded.maskSensitiveByDefault)
+    assertEquals(AppLanguage.ENGLISH, decoded.language)
+    assertEquals(1, decoded.history.size)
+    assertEquals("r1", decoded.history.first().id)
+
+    val rec2 = rec1.copy(id = "r2", timestampMillis = 3000L, unitName = "iPhone 15 B")
+    val merged = BackupManager.mergeHistory(listOf(rec1), listOf(rec1, rec2))
+    assertEquals(2, merged.size)
+    assertEquals("r2", merged.first().id)
+    assertTrue(BackupManager.decodeBackup("{broken").isFailure)
+  }
+
+  @Test
+  fun appStrings_supportsIndonesianAndEnglish() {
+    val idStrings = stringsFor(AppLanguage.INDONESIAN)
+    val enStrings = stringsFor(AppLanguage.ENGLISH)
+    assertEquals("Layak Beli", idStrings.verdictTitle(VerdictType.BUY))
+    assertEquals("Buy", enStrings.verdictTitle(VerdictType.BUY))
+    assertTrue(idStrings.creatorLabel.contains("ramapmks"))
+    assertTrue(enStrings.creatorLabel.contains("ramapmks"))
   }
 }

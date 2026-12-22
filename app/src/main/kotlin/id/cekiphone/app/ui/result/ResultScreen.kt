@@ -73,6 +73,7 @@ import id.cekiphone.app.data.ScoreResult
 import id.cekiphone.app.report.PdfReportGenerator
 import id.cekiphone.app.report.PrivacyMasker
 import id.cekiphone.app.ui.components.verdictPalette
+import id.cekiphone.app.ui.i18n.AppThemeStrings
 import id.cekiphone.app.ui.theme.AppTheme
 
 @Composable
@@ -89,6 +90,7 @@ fun ResultScreen(
   onBack: () -> Unit,
   onMessage: (String) -> Unit,
 ) {
+  val s = AppThemeStrings.current
   val context = LocalContext.current
   val semantic = AppTheme.semantic
   val (verdictFg, verdictBg, verdictIcon) = verdictPalette(scoreResult.verdict)
@@ -113,11 +115,11 @@ fun ResultScreen(
       try {
         val record = buildRecord()
         context.contentResolver.openOutputStream(uri)?.use { out ->
-          PdfReportGenerator.writePdf(record, selectedModel, maskSensitive, out)
+          PdfReportGenerator.writePdf(record, selectedModel, maskSensitive, out, s.lang)
         }
-        onMessage("Laporan PDF berhasil disimpan.")
+        onMessage(if (s.lang == id.cekiphone.app.data.AppLanguage.ENGLISH) "PDF report saved." else "Laporan PDF berhasil disimpan.")
       } catch (e: Exception) {
-        onMessage("Gagal menyimpan PDF: ${e.message}")
+        onMessage(if (s.lang == id.cekiphone.app.data.AppLanguage.ENGLISH) "Failed to save PDF: ${e.message}" else "Gagal menyimpan PDF: ${e.message}")
       }
     }
   }
@@ -159,7 +161,7 @@ fun ResultScreen(
         }
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "Hasil & Skor Pemeriksaan",
+            text = s.resultTitle,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
           )
@@ -209,14 +211,22 @@ fun ResultScreen(
               )
               Spacer(modifier = Modifier.width(8.dp))
               Text(
-                text = scoreResult.verdict.title,
+                text = s.verdictTitle(scoreResult.verdict),
                 style = MaterialTheme.typography.headlineSmall,
                 color = verdictFg,
               )
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-              text = scoreResult.reason,
+              text = s.verdictReason(
+                verdict = scoreResult.verdict,
+                mandatoryIssues = scoreResult.mandatoryIssues,
+                mandatoryUnchecked = scoreResult.mandatoryUnchecked,
+                optionalIssues = scoreResult.issueCount - scoreResult.mandatoryIssues,
+                optionalUnchecked = scoreResult.uncheckedCount - scoreResult.mandatoryUnchecked,
+                totalItems = scoreResult.totalItems,
+                idFallback = scoreResult.reason,
+              ),
               style = MaterialTheme.typography.bodyMedium,
               color = verdictFg.copy(alpha = 0.92f),
               textAlign = TextAlign.Center,
@@ -231,9 +241,9 @@ fun ResultScreen(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          StatTile("Aman", scoreResult.safeCount.toString(), semantic.safe, semantic.safeContainer, Modifier.weight(1f))
-          StatTile("Bermasalah", scoreResult.issueCount.toString(), semantic.danger, semantic.dangerContainer, Modifier.weight(1f))
-          StatTile("Belum Dicek", scoreResult.uncheckedCount.toString(), semantic.neutral, semantic.neutralContainer, Modifier.weight(1f))
+          StatTile(s.safe, scoreResult.safeCount.toString(), semantic.safe, semantic.safeContainer, Modifier.weight(1f))
+          StatTile(s.issue, scoreResult.issueCount.toString(), semantic.danger, semantic.dangerContainer, Modifier.weight(1f))
+          StatTile(s.unchecked, scoreResult.uncheckedCount.toString(), semantic.neutral, semantic.neutralContainer, Modifier.weight(1f))
         }
       }
 
@@ -250,7 +260,7 @@ fun ResultScreen(
           ) {
             Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Simpan Riwayat")
+            Text(s.saveHistory)
           }
           OutlinedButton(
             onClick = { showResetDialog = true },
@@ -259,7 +269,7 @@ fun ResultScreen(
           ) {
             Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Unit Baru")
+            Text(s.newUnit)
           }
         }
       }
@@ -277,7 +287,7 @@ fun ResultScreen(
               .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Text("Laporan PDF (A4)", style = MaterialTheme.typography.titleSmall)
+            Text(s.pdfSectionTitle, style = MaterialTheme.typography.titleSmall)
             Row(
               modifier = Modifier
                 .fillMaxWidth()
@@ -297,11 +307,11 @@ fun ResultScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
-                  Text("Samarkan IMEI & Nomor Seri", style = MaterialTheme.typography.bodyMedium)
+                  Text(s.maskSensitiveTitle, style = MaterialTheme.typography.bodyMedium)
                   val preview = if (unitInfo.imei.isNotBlank()) {
                     "IMEI: ${PrivacyMasker.maskLast4(unitInfo.imei, maskSensitive)}"
                   } else {
-                    "Hanya 4 digit terakhir terlihat"
+                    s.maskSensitiveSubtitle
                   }
                   Text(
                     text = preview,
@@ -324,13 +334,13 @@ fun ResultScreen(
               ) {
                 Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Simpan PDF", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text(s.savePdf, style = MaterialTheme.typography.labelMedium, maxLines = 1)
               }
               OutlinedButton(
                 onClick = {
                   runCatching {
-                    PdfReportGenerator.printReport(context, buildRecord(), selectedModel, maskSensitive)
-                  }.onFailure { onMessage("Gagal membuka cetak: ${it.message}") }
+                    PdfReportGenerator.printReport(context, buildRecord(), selectedModel, maskSensitive, s.lang)
+                  }.onFailure { onMessage(it.message ?: "Error") }
                 },
                 modifier = Modifier.weight(0.9f),
                 shape = RoundedCornerShape(10.dp),
@@ -338,13 +348,13 @@ fun ResultScreen(
               ) {
                 Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Cetak", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text(s.printLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1)
               }
               Button(
                 onClick = {
                   runCatching {
-                    PdfReportGenerator.shareReport(context, buildRecord(), selectedModel, maskSensitive)
-                  }.onFailure { onMessage("Gagal membagikan PDF: ${it.message}") }
+                    PdfReportGenerator.shareReport(context, buildRecord(), selectedModel, maskSensitive, s.lang)
+                  }.onFailure { onMessage(it.message ?: "Error") }
                 },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(10.dp),
@@ -352,7 +362,7 @@ fun ResultScreen(
               ) {
                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Bagikan", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text(s.shareLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1)
               }
             }
           }
@@ -377,7 +387,7 @@ fun ResultScreen(
               Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
               Spacer(modifier = Modifier.width(8.dp))
               Text(
-                text = "Keamanan Wajib (${scoreResult.mandatorySafe}/${scoreResult.mandatoryTotal})",
+                text = "${s.securityGateTitle} (${scoreResult.mandatorySafe}/${scoreResult.mandatoryTotal})",
                 style = MaterialTheme.typography.titleSmall,
               )
             }
@@ -395,8 +405,8 @@ fun ResultScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-                Text(item.resolvedTitle(selectedModel), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Text(st.label, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
+                Text(s.itemTitle(item.id, item.resolvedTitle(selectedModel)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(s.statusLabel(st), style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
               }
             }
           }
@@ -419,7 +429,7 @@ fun ResultScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Semua Item (Bermasalah Paling Atas)", style = MaterialTheme.typography.titleSmall)
+              Text(s.allItemsIssuesFirstTitle, style = MaterialTheme.typography.titleSmall)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             sortedItems.forEach { item ->
@@ -437,17 +447,17 @@ fun ResultScreen(
                   verticalAlignment = Alignment.Top,
                 ) {
                   Text(
-                    text = item.resolvedTitle(selectedModel),
+                    text = s.itemTitle(item.id, item.resolvedTitle(selectedModel)),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = if (st == CheckStatus.ISSUE) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier.weight(1f),
                   )
                   Spacer(modifier = Modifier.width(8.dp))
-                  Text(st.label, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
+                  Text(s.statusLabel(st), style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
                 }
                 if (note.isNotBlank()) {
                   Text(
-                    text = "Catatan: $note",
+                    text = "${s.notePrefix} $note",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )

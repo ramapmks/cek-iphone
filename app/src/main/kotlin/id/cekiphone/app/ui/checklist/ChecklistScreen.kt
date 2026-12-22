@@ -84,6 +84,7 @@ import id.cekiphone.app.data.ThemeMode
 import id.cekiphone.app.ui.components.ModelPickerDialog
 import id.cekiphone.app.ui.components.PillTag
 import id.cekiphone.app.ui.components.VerdictBadge
+import id.cekiphone.app.ui.i18n.AppThemeStrings
 import id.cekiphone.app.ui.theme.AppTheme
 
 @Composable
@@ -111,6 +112,7 @@ fun ChecklistScreen(
   onReset: () -> Unit,
   onOpenResult: () -> Unit,
 ) {
+  val s = AppThemeStrings.current
   var showResetDialog by remember { mutableStateOf(false) }
   var showUnitForm by remember { mutableStateOf(false) }
   var showModelPicker by remember { mutableStateOf(false) }
@@ -123,7 +125,7 @@ fun ChecklistScreen(
 
   if (showModelPicker) {
     ModelPickerDialog(
-      title = "Pilih Model iPhone",
+      title = s.pickModelTitle,
       specs = specs,
       selectedId = selectedModel?.id,
       onSelect = {
@@ -137,8 +139,8 @@ fun ChecklistScreen(
   if (showResetDialog) {
     AlertDialog(
       onDismissRequest = { showResetDialog = false },
-      title = { Text("Reset checklist?") },
-      text = { Text("Semua pilihan pemeriksaan, catatan per item, dan data unit saat ini akan dikosongkan.") },
+      title = { Text(s.resetDialogTitle) },
+      text = { Text(s.resetDialogBody) },
       confirmButton = {
         TextButton(
           onClick = {
@@ -146,12 +148,12 @@ fun ChecklistScreen(
             onReset()
           },
         ) {
-          Text("Reset", color = AppTheme.semantic.danger)
+          Text(s.reset, color = AppTheme.semantic.danger)
         }
       },
       dismissButton = {
         TextButton(onClick = { showResetDialog = false }) {
-          Text("Batal")
+          Text(s.cancel)
         }
       },
     )
@@ -180,7 +182,7 @@ fun ChecklistScreen(
               color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              text = "${scoreResult.totalItems - scoreResult.uncheckedCount}/${scoreResult.totalItems} dicek • Wajib ${scoreResult.mandatorySafe}/${scoreResult.mandatoryTotal}",
+              text = "${scoreResult.totalItems - scoreResult.uncheckedCount}/${scoreResult.totalItems} ${s.checkedSuffix} • ${s.mandatoryLabel} ${scoreResult.mandatorySafe}/${scoreResult.mandatoryTotal}",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -275,26 +277,26 @@ fun ChecklistScreen(
               Spacer(modifier = Modifier.width(10.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Model yang Dicek",
+                  text = s.selectedModelLabel,
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                  text = selectedModel?.name ?: "Pilih model iPhone...",
+                  text = selectedModel?.name ?: s.pickModelPlaceholder,
                   style = MaterialTheme.typography.titleMedium,
                   color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (selectedModel != null) {
                   Text(
                     text = "${selectedModel.year} • ${selectedModel.port} • ${selectedModel.biometric}" +
-                      if (hiddenCount > 0) " • $hiddenCount item tidak relevan disembunyikan" else "",
+                      if (hiddenCount > 0) " • ${s.hiddenItemsFmt(hiddenCount)}" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
               }
               Text(
-                text = "Ganti",
+                text = s.change,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
               )
@@ -355,7 +357,7 @@ fun ChecklistScreen(
               FilterChip(
                 selected = filter == option,
                 onClick = { onFilterChange(option) },
-                label = { Text("${option.label} ($count)") },
+                label = { Text("${s.filterLabel(option)} ($count)") },
               )
             }
           }
@@ -365,7 +367,7 @@ fun ChecklistScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              text = "${grouped.size} kategori aktif",
+              text = s.activeCategoriesFmt(grouped.size),
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -374,7 +376,7 @@ fun ChecklistScreen(
               contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
               Text(
-                text = if (allExpanded) "Tutup semua" else "Buka semua",
+                text = if (allExpanded) s.collapseAll else s.expandAll,
                 style = MaterialTheme.typography.labelMedium,
               )
             }
@@ -419,7 +421,7 @@ fun ChecklistScreen(
           modifier = Modifier.fillMaxWidth(),
           shape = RoundedCornerShape(12.dp),
         ) {
-          Text("Lihat Hasil & Ekspor PDF (${scoreResult.verdict.title} • ${scoreResult.score}/100)")
+          Text("${s.viewResultCta} (${s.verdictTitle(scoreResult.verdict)} • ${scoreResult.score}/100)")
         }
         Spacer(modifier = Modifier.height(12.dp))
       }
@@ -429,6 +431,7 @@ fun ChecklistScreen(
 
 @Composable
 private fun OfflineReminderBanner(onDismiss: () -> Unit) {
+  val s = AppThemeStrings.current
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     shape = RoundedCornerShape(14.dp),
@@ -449,7 +452,7 @@ private fun OfflineReminderBanner(onDismiss: () -> Unit) {
       )
       Spacer(modifier = Modifier.width(8.dp))
       Text(
-        text = "100% offline. Aplikasi Android tidak membaca data iPhone otomatis — periksa langsung di iPhone lalu isi hasilnya di sini.",
+        text = s.offlineBanner,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = Modifier.weight(1f),
@@ -477,6 +480,7 @@ private fun UnitInfoCard(
   onToggleExpand: () -> Unit,
   onUpdateUnitInfo: ((ActiveUnitInfo) -> ActiveUnitInfo) -> Unit,
 ) {
+  val s = AppThemeStrings.current
   val storageOptions = listOf("64 GB", "128 GB", "256 GB", "512 GB", "1 TB", "2 TB")
 
   Card(
@@ -509,7 +513,7 @@ private fun UnitInfoCard(
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "Data Unit, Penjual & Baterai",
+            text = s.unitFormTitle,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
           )
@@ -545,15 +549,15 @@ private fun UnitInfoCard(
           OutlinedTextField(
             value = unitInfo.unitName,
             onValueChange = { v -> onUpdateUnitInfo { it.copy(unitName = v) } },
-            label = { Text("Label Unit (opsional)") },
-            placeholder = { Text("Contoh: iPhone 13 - Unit Penjual A") },
+            label = { Text(s.unitLabelField) },
+            placeholder = { Text("iPhone 13 - Unit A") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
 
           Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-              text = "Kapasitas Penyimpanan",
+              text = s.storageLabel,
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -572,7 +576,7 @@ private fun UnitInfoCard(
             OutlinedTextField(
               value = unitInfo.color,
               onValueChange = { v -> onUpdateUnitInfo { it.copy(color = v) } },
-              label = { Text("Warna") },
+              label = { Text(s.colorLabel) },
               placeholder = { Text("Midnight") },
               singleLine = true,
               modifier = Modifier.weight(1f),
@@ -580,7 +584,7 @@ private fun UnitInfoCard(
             OutlinedTextField(
               value = unitInfo.offerPrice,
               onValueChange = { v -> onUpdateUnitInfo { it.copy(offerPrice = v) } },
-              label = { Text("Harga") },
+              label = { Text(s.priceLabel) },
               placeholder = { Text("Rp 6.500.000") },
               singleLine = true,
               modifier = Modifier.weight(1f),
@@ -590,7 +594,7 @@ private fun UnitInfoCard(
           OutlinedTextField(
             value = unitInfo.sellerName,
             onValueChange = { v -> onUpdateUnitInfo { it.copy(sellerName = v) } },
-            label = { Text("Nama Penjual (untuk laporan PDF)") },
+            label = { Text(s.sellerLabel) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
@@ -599,7 +603,7 @@ private fun UnitInfoCard(
             OutlinedTextField(
               value = unitInfo.batteryHealth,
               onValueChange = { v -> onUpdateUnitInfo { it.copy(batteryHealth = v) } },
-              label = { Text("BH (%)") },
+              label = { Text(s.bhLabel) },
               placeholder = { Text("88") },
               singleLine = true,
               modifier = Modifier.weight(1f),
@@ -608,7 +612,7 @@ private fun UnitInfoCard(
               OutlinedTextField(
                 value = unitInfo.batteryCycles,
                 onValueChange = { v -> onUpdateUnitInfo { it.copy(batteryCycles = v) } },
-                label = { Text("Siklus (15+)") },
+                label = { Text(s.cyclesLabel) },
                 placeholder = { Text("210") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
@@ -620,16 +624,16 @@ private fun UnitInfoCard(
             OutlinedTextField(
               value = unitInfo.imei,
               onValueChange = { v -> onUpdateUnitInfo { it.copy(imei = v) } },
-              label = { Text("IMEI") },
-              placeholder = { Text("Disamarkan di PDF") },
+              label = { Text(s.imeiLabel) },
+              placeholder = { Text(s.maskedHint) },
               singleLine = true,
               modifier = Modifier.weight(1f),
             )
             OutlinedTextField(
               value = unitInfo.serialNumber,
               onValueChange = { v -> onUpdateUnitInfo { it.copy(serialNumber = v) } },
-              label = { Text("Nomor Seri") },
-              placeholder = { Text("Disamarkan di PDF") },
+              label = { Text(s.serialLabel) },
+              placeholder = { Text(s.maskedHint) },
               singleLine = true,
               modifier = Modifier.weight(1f),
             )
@@ -638,8 +642,8 @@ private fun UnitInfoCard(
           OutlinedTextField(
             value = unitInfo.notes,
             onValueChange = { v -> onUpdateUnitInfo { it.copy(notes = v) } },
-            label = { Text("Catatan Umum (kode M/F/N, ID/A, kelengkapan)") },
-            placeholder = { Text("Contoh: M.../ID/A, dus lengkap, kabel ori") },
+            label = { Text(s.generalNotesLabel) },
+            placeholder = { Text("M.../ID/A") },
             minLines = 2,
             maxLines = 4,
             modifier = Modifier.fillMaxWidth(),
@@ -663,6 +667,7 @@ private fun CategorySectionCard(
   onStatusChange: (String, CheckStatus) -> Unit,
   onItemNoteChange: (String, String) -> Unit,
 ) {
+  val s = AppThemeStrings.current
   val semantic = AppTheme.semantic
   val safeCount = allItems.count { statuses[it.id] == CheckStatus.SAFE }
   val issueCount = allItems.count { statuses[it.id] == CheckStatus.ISSUE }
@@ -718,26 +723,26 @@ private fun CategorySectionCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text(
-              text = category.title,
+              text = s.categoryTitle(category),
               style = MaterialTheme.typography.titleSmall,
               color = MaterialTheme.colorScheme.onSurface,
             )
             if (issueCount > 0) {
               PillTag(
-                text = "$issueCount masalah",
+                text = "$issueCount ${s.issuesCountSuffix}",
                 containerColor = semantic.dangerContainer,
                 contentColor = semantic.danger,
               )
             } else if (safeCount == allItems.size) {
               PillTag(
-                text = "Lengkap",
+                text = s.completeBadge,
                 containerColor = semantic.safeContainer,
                 contentColor = semantic.safe,
               )
             }
           }
           Text(
-            text = "${category.subtitle} • $checkedCount/${allItems.size} dicek",
+            text = "${s.categorySubtitle(category)} • $checkedCount/${allItems.size} ${s.checkedSuffix}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -781,6 +786,7 @@ private fun ChecklistItemCard(
   onStatusChange: (CheckStatus) -> Unit,
   onNoteChange: (String) -> Unit,
 ) {
+  val s = AppThemeStrings.current
   val semantic = AppTheme.semantic
   var showNoteInput by remember(item.id) { mutableStateOf(note.isNotBlank()) }
   val containerColor = when (status) {
@@ -813,14 +819,14 @@ private fun ChecklistItemCard(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Text(
-          text = item.resolvedTitle(model),
+          text = s.itemTitle(item.id, item.resolvedTitle(model)),
           style = MaterialTheme.typography.titleSmall,
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.weight(1f),
         )
         if (item.isMandatory) {
           PillTag(
-            text = "WAJIB",
+            text = s.mandatoryBadge,
             containerColor = semantic.dangerContainer,
             contentColor = semantic.danger,
           )
@@ -828,7 +834,7 @@ private fun ChecklistItemCard(
       }
 
       Text(
-        text = "Cara cek: ${item.resolvedHowToCheck(model)}",
+        text = "${s.howToCheckPrefix} ${s.itemHowTo(item.id, item.resolvedHowToCheck(model))}",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -865,7 +871,7 @@ private fun ChecklistItemCard(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         StatusOptionButton(
-          label = "Aman",
+          label = s.safe,
           selected = status == CheckStatus.SAFE,
           activeBg = semantic.safe,
           activeFg = MaterialTheme.colorScheme.surface,
@@ -874,7 +880,7 @@ private fun ChecklistItemCard(
           modifier = Modifier.weight(1f),
         )
         StatusOptionButton(
-          label = "Bermasalah",
+          label = s.issueShort,
           selected = status == CheckStatus.ISSUE,
           activeBg = semantic.danger,
           activeFg = MaterialTheme.colorScheme.surface,
@@ -886,7 +892,7 @@ private fun ChecklistItemCard(
           modifier = Modifier.weight(1.25f),
         )
         StatusOptionButton(
-          label = "Belum",
+          label = s.uncheckedShort,
           selected = status == CheckStatus.UNCHECKED,
           activeBg = semantic.neutral,
           activeFg = MaterialTheme.colorScheme.surface,
@@ -901,8 +907,8 @@ private fun ChecklistItemCard(
         OutlinedTextField(
           value = note,
           onValueChange = onNoteChange,
-          label = { Text("Catatan item") },
-          placeholder = { Text("Misal: lecet kecil di sudut kanan atas") },
+          label = { Text(s.itemNoteLabel) },
+          placeholder = { Text(s.itemNotePlaceholder) },
           minLines = 1,
           maxLines = 3,
           textStyle = MaterialTheme.typography.bodySmall,
@@ -924,7 +930,7 @@ private fun ChecklistItemCard(
           )
           Spacer(modifier = Modifier.width(4.dp))
           Text(
-            text = "Tambah catatan",
+            text = s.addNote,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
           )

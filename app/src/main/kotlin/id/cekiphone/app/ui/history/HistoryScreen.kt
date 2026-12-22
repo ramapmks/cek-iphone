@@ -66,6 +66,7 @@ import id.cekiphone.app.data.VerdictType
 import id.cekiphone.app.report.PdfReportGenerator
 import id.cekiphone.app.report.PrivacyMasker
 import id.cekiphone.app.ui.components.VerdictBadge
+import id.cekiphone.app.ui.i18n.AppThemeStrings
 import id.cekiphone.app.ui.theme.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -82,6 +83,7 @@ fun HistoryScreen(
   onGoToChecklist: () -> Unit,
   onMessage: (String) -> Unit,
 ) {
+  val s = AppThemeStrings.current
   val context = LocalContext.current
   var selectedRecord by remember { mutableStateOf<InspectionRecord?>(null) }
   var pendingDeleteId by remember { mutableStateOf<String?>(null) }
@@ -97,9 +99,9 @@ fun HistoryScreen(
     if (uri != null && target != null) {
       try {
         context.contentResolver.openOutputStream(uri)?.use { out ->
-          PdfReportGenerator.writePdf(target, findModel(target.modelId), maskSensitive, out)
+          PdfReportGenerator.writePdf(target, findModel(target.modelId), maskSensitive, out, s.lang)
         }
-        onMessage("Laporan PDF berhasil disimpan.")
+        onMessage(if (s.lang == id.cekiphone.app.data.AppLanguage.ENGLISH) "PDF report saved." else "Laporan PDF berhasil disimpan.")
       } catch (e: Exception) {
         onMessage("Gagal menyimpan PDF: ${e.message}")
       }
@@ -148,13 +150,13 @@ fun HistoryScreen(
         },
         onPrint = {
           runCatching {
-            PdfReportGenerator.printReport(context, record, model, maskSensitive)
-          }.onFailure { onMessage("Gagal membuka cetak: ${it.message}") }
+            PdfReportGenerator.printReport(context, record, model, maskSensitive, s.lang)
+          }.onFailure { onMessage(it.message ?: "Error") }
         },
         onShare = {
           runCatching {
-            PdfReportGenerator.shareReport(context, record, model, maskSensitive)
-          }.onFailure { onMessage("Gagal membagikan PDF: ${it.message}") }
+            PdfReportGenerator.shareReport(context, record, model, maskSensitive, s.lang)
+          }.onFailure { onMessage(it.message ?: "Error") }
         },
         onLoad = {
           selectedRecord = null
@@ -172,9 +174,9 @@ fun HistoryScreen(
           .fillMaxWidth()
           .padding(horizontal = 16.dp, vertical = 14.dp),
       ) {
-        Text(text = "Riwayat Pengecekan", style = MaterialTheme.typography.titleLarge)
+        Text(text = s.historyTitle, style = MaterialTheme.typography.titleLarge)
         Text(
-          text = "${records.size} unit tersimpan lokal (offline)",
+          text = s.historyCountFmt(records.size),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -196,16 +198,16 @@ fun HistoryScreen(
           ) {
             Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
           }
-          Text("Belum ada riwayat", style = MaterialTheme.typography.titleMedium)
+          Text(s.historyEmptyTitle, style = MaterialTheme.typography.titleMedium)
           Text(
-            text = "Periksa unit di tab Cek, buka Hasil & Skor, lalu ketuk \"Simpan Riwayat\" untuk menyimpan dan mengekspor PDF kapan saja.",
+            text = s.historyEmptyBody,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
           )
           Spacer(modifier = Modifier.height(4.dp))
           Button(onClick = onGoToChecklist, shape = RoundedCornerShape(12.dp)) {
-            Text("Mulai Cek Unit")
+            Text(s.startCheckBtn)
           }
         }
       }
@@ -287,6 +289,7 @@ private fun HistoryDetailSheet(
   onLoad: () -> Unit,
   onDelete: () -> Unit,
 ) {
+  val s = AppThemeStrings.current
   val semantic = AppTheme.semantic
   val result = remember(record, model) { ScoreCalculator.evaluate(record.statuses, model = model) }
 
@@ -317,7 +320,7 @@ private fun HistoryDetailSheet(
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
     Text(
-      text = "Skor ${result.score}/100 • Wajib ${result.mandatorySafe}/${result.mandatoryTotal}",
+      text = "${s.scoreLabel} ${result.score}/100 • ${s.mandatoryLabel} ${result.mandatorySafe}/${result.mandatoryTotal}",
       style = MaterialTheme.typography.titleSmall,
     )
     if (record.sellerName.isNotBlank() || record.batteryHealth.isNotBlank()) {
@@ -386,7 +389,7 @@ private fun HistoryDetailSheet(
           ) {
             Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(3.dp))
-            Text("Cetak", style = MaterialTheme.typography.labelMedium)
+            Text(s.printLabel, style = MaterialTheme.typography.labelMedium)
           }
           Button(
             onClick = onShare,
@@ -396,7 +399,7 @@ private fun HistoryDetailSheet(
           ) {
             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(3.dp))
-            Text("Bagikan", style = MaterialTheme.typography.labelMedium)
+            Text(s.shareLabel, style = MaterialTheme.typography.labelMedium)
           }
         }
       }
@@ -404,7 +407,7 @@ private fun HistoryDetailSheet(
 
     if (result.issueTitles.isNotEmpty()) {
       Text(
-        text = "Masalah Ditemukan (${result.issueTitles.size})",
+        text = s.issuesFoundFmt(result.issueTitles.size),
         style = MaterialTheme.typography.titleSmall,
         color = semantic.danger,
       )
@@ -420,12 +423,12 @@ private fun HistoryDetailSheet(
       Button(onClick = onLoad, modifier = Modifier.weight(1.4f), shape = RoundedCornerShape(12.dp)) {
         Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Muat ke Checklist")
+        Text(s.loadToChecklist)
       }
       OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
         Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = semantic.danger, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(4.dp))
-        Text("Hapus", color = semantic.danger)
+        Text(s.delete, color = semantic.danger)
       }
     }
   }

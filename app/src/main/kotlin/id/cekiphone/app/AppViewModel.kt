@@ -3,6 +3,9 @@ package id.cekiphone.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import id.cekiphone.app.data.AppLanguage
+import id.cekiphone.app.data.BackupManager
+import id.cekiphone.app.data.BackupPayload
 import id.cekiphone.app.data.CheckCategory
 import id.cekiphone.app.data.CheckStatus
 import id.cekiphone.app.data.ChecklistCatalog
@@ -63,6 +66,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     scope = viewModelScope,
     started = SharingStarted.Eagerly,
     initialValue = true,
+  )
+
+  val appLanguage: StateFlow<AppLanguage> = settingsRepo.appLanguage.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.Eagerly,
+    initialValue = AppLanguage.INDONESIAN,
   )
 
   private val defaultModel = specs.firstOrNull { it.id == "iphone-13" } ?: specs.lastOrNull()
@@ -145,6 +154,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setMaskSensitiveByDefault(enabled: Boolean) {
     viewModelScope.launch { settingsRepo.setMaskSensitiveByDefault(enabled) }
+  }
+
+  fun setAppLanguage(language: AppLanguage) {
+    viewModelScope.launch { settingsRepo.setAppLanguage(language) }
+    _message.value = if (language == AppLanguage.ENGLISH) "Language: English" else "Bahasa: Indonesia"
+  }
+
+  fun exportBackupJson(): String = BackupManager.encodeBackup(
+    history = _history.value,
+    themeMode = themeMode.value,
+    maskSensitiveByDefault = maskSensitiveByDefault.value,
+    language = appLanguage.value,
+  )
+
+  fun restoreFromBackup(payload: BackupPayload, replaceAll: Boolean) {
+    val updated = if (replaceAll) {
+      payload.history.sortedByDescending { it.timestampMillis }
+    } else {
+      BackupManager.mergeHistory(_history.value, payload.history)
+    }
+    _history.value = updated
+    viewModelScope.launch {
+      historyRepo.saveAll(updated)
+      settingsRepo.setThemeMode(payload.themeMode)
+      settingsRepo.setMaskSensitiveByDefault(payload.maskSensitiveByDefault)
+      settingsRepo.setAppLanguage(payload.language)
+    }
+    _message.value = if (appLanguage.value == AppLanguage.ENGLISH) {
+      "Restored ${payload.history.size} record(s) from backup."
+    } else {
+      "Berhasil memulihkan ${payload.history.size} riwayat dari backup."
+    }
   }
 
   fun selectModel(spec: IPhoneSpec) {

@@ -17,6 +17,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,19 +31,20 @@ import id.cekiphone.app.AppViewModel
 import id.cekiphone.app.ui.checklist.ChecklistScreen
 import id.cekiphone.app.ui.compare.CompareScreen
 import id.cekiphone.app.ui.history.HistoryScreen
+import id.cekiphone.app.ui.i18n.LocalAppStrings
+import id.cekiphone.app.ui.i18n.stringsFor
 import id.cekiphone.app.ui.result.ResultScreen
 import id.cekiphone.app.ui.settings.SettingsScreen
 import id.cekiphone.app.ui.specs.SpecsScreen
 
 enum class AppTab(
-  val label: String,
   val icon: ImageVector,
 ) {
-  CHECKLIST("Cek", Icons.Rounded.Checklist),
-  SPECS("Data", Icons.Rounded.PhoneIphone),
-  COMPARE("Banding", Icons.AutoMirrored.Rounded.CompareArrows),
-  HISTORY("Riwayat", Icons.Rounded.History),
-  SETTINGS("Setelan", Icons.Rounded.Settings),
+  CHECKLIST(Icons.Rounded.Checklist),
+  SPECS(Icons.Rounded.PhoneIphone),
+  COMPARE(Icons.AutoMirrored.Rounded.CompareArrows),
+  HISTORY(Icons.Rounded.History),
+  SETTINGS(Icons.Rounded.Settings),
 }
 
 @Composable
@@ -66,7 +68,10 @@ fun CekIPhoneApp(
   val compareRightId by viewModel.compareRightId.collectAsStateWithLifecycle()
   val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
   val maskSensitiveDefault by viewModel.maskSensitiveByDefault.collectAsStateWithLifecycle()
+  val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
   val message by viewModel.message.collectAsStateWithLifecycle()
+
+  val strings = remember(appLanguage) { stringsFor(appLanguage) }
 
   LaunchedEffect(message) {
     val msg = message ?: return@LaunchedEffect
@@ -74,118 +79,132 @@ fun CekIPhoneApp(
     viewModel.clearMessage()
   }
 
-  Scaffold(
-    snackbarHost = { SnackbarHost(snackbarHostState) },
-    bottomBar = {
-      NavigationBar {
-        AppTab.entries.forEach { tab ->
-          NavigationBarItem(
-            selected = currentTab == tab,
-            onClick = {
-              currentTab = tab
-              if (tab != AppTab.CHECKLIST) showResultView = false
-            },
-            icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
-            label = { Text(tab.label, maxLines = 1) },
-          )
-        }
-      }
-    },
-  ) { innerPadding ->
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(innerPadding),
-    ) {
-      when (currentTab) {
-        AppTab.CHECKLIST -> {
-          if (showResultView) {
-            ResultScreen(
-              selectedModel = selectedModel,
-              unitInfo = unitInfo,
-              statuses = statuses,
-              itemNotes = itemNotes,
-              scoreResult = scoreResult,
-              maskSensitiveDefault = maskSensitiveDefault,
-              buildRecord = viewModel::buildActiveRecord,
-              onSaveToHistory = viewModel::saveCurrentInspection,
-              onReset = {
-                viewModel.resetChecklist()
-                showResultView = false
+  CompositionLocalProvider(LocalAppStrings provides strings) {
+    Scaffold(
+      snackbarHost = { SnackbarHost(snackbarHostState) },
+      bottomBar = {
+        NavigationBar {
+          AppTab.entries.forEach { tab ->
+            val label = when (tab) {
+              AppTab.CHECKLIST -> strings.tabCheck
+              AppTab.SPECS -> strings.tabData
+              AppTab.COMPARE -> strings.tabCompare
+              AppTab.HISTORY -> strings.tabHistory
+              AppTab.SETTINGS -> strings.tabSettings
+            }
+            NavigationBarItem(
+              selected = currentTab == tab,
+              onClick = {
+                currentTab = tab
+                if (tab != AppTab.CHECKLIST) showResultView = false
               },
-              onBack = { showResultView = false },
-              onMessage = viewModel::showMessage,
-            )
-          } else {
-            ChecklistScreen(
-              selectedModel = selectedModel,
-              unitInfo = unitInfo,
-              statuses = statuses,
-              itemNotes = itemNotes,
-              filter = filter,
-              expandedCategories = expandedCategories,
-              showOfflineBanner = showOfflineBanner,
-              scoreResult = scoreResult,
-              specs = viewModel.specs,
-              themeMode = themeMode,
-              onCycleTheme = viewModel::cycleThemeMode,
-              onSelectModel = viewModel::selectModel,
-              onDismissBanner = viewModel::dismissOfflineBanner,
-              onStatusChange = viewModel::setItemStatus,
-              onItemNoteChange = viewModel::setItemNote,
-              onFilterChange = viewModel::setFilter,
-              onToggleCategory = viewModel::toggleCategory,
-              onExpandAll = viewModel::expandAllCategories,
-              onCollapseAll = viewModel::collapseAllCategories,
-              onUpdateUnitInfo = viewModel::updateUnitInfo,
-              onReset = viewModel::resetChecklist,
-              onOpenResult = { showResultView = true },
+              icon = { Icon(imageVector = tab.icon, contentDescription = label) },
+              label = { Text(label, maxLines = 1) },
             )
           }
         }
+      },
+    ) { innerPadding ->
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(innerPadding),
+      ) {
+        when (currentTab) {
+          AppTab.CHECKLIST -> {
+            if (showResultView) {
+              ResultScreen(
+                selectedModel = selectedModel,
+                unitInfo = unitInfo,
+                statuses = statuses,
+                itemNotes = itemNotes,
+                scoreResult = scoreResult,
+                maskSensitiveDefault = maskSensitiveDefault,
+                buildRecord = viewModel::buildActiveRecord,
+                onSaveToHistory = viewModel::saveCurrentInspection,
+                onReset = {
+                  viewModel.resetChecklist()
+                  showResultView = false
+                },
+                onBack = { showResultView = false },
+                onMessage = viewModel::showMessage,
+              )
+            } else {
+              ChecklistScreen(
+                selectedModel = selectedModel,
+                unitInfo = unitInfo,
+                statuses = statuses,
+                itemNotes = itemNotes,
+                filter = filter,
+                expandedCategories = expandedCategories,
+                showOfflineBanner = showOfflineBanner,
+                scoreResult = scoreResult,
+                specs = viewModel.specs,
+                themeMode = themeMode,
+                onCycleTheme = viewModel::cycleThemeMode,
+                onSelectModel = viewModel::selectModel,
+                onDismissBanner = viewModel::dismissOfflineBanner,
+                onStatusChange = viewModel::setItemStatus,
+                onItemNoteChange = viewModel::setItemNote,
+                onFilterChange = viewModel::setFilter,
+                onToggleCategory = viewModel::toggleCategory,
+                onExpandAll = viewModel::expandAllCategories,
+                onCollapseAll = viewModel::collapseAllCategories,
+                onUpdateUnitInfo = viewModel::updateUnitInfo,
+                onReset = viewModel::resetChecklist,
+                onOpenResult = { showResultView = true },
+              )
+            }
+          }
 
-        AppTab.SPECS -> SpecsScreen(
-          specs = viewModel.specs,
-          onSendToCompare = { specId ->
-            viewModel.sendToCompare(specId)
-            currentTab = AppTab.COMPARE
-          },
-        )
+          AppTab.SPECS -> SpecsScreen(
+            specs = viewModel.specs,
+            onSendToCompare = { specId ->
+              viewModel.sendToCompare(specId)
+              currentTab = AppTab.COMPARE
+            },
+          )
 
-        AppTab.COMPARE -> CompareScreen(
-          specs = viewModel.specs,
-          leftId = compareLeftId,
-          rightId = compareRightId,
-          onSelectLeft = viewModel::selectCompareLeft,
-          onSelectRight = viewModel::selectCompareRight,
-          onSwap = viewModel::swapCompare,
-        )
+          AppTab.COMPARE -> CompareScreen(
+            specs = viewModel.specs,
+            leftId = compareLeftId,
+            rightId = compareRightId,
+            onSelectLeft = viewModel::selectCompareLeft,
+            onSelectRight = viewModel::selectCompareRight,
+            onSwap = viewModel::swapCompare,
+          )
 
-        AppTab.HISTORY -> HistoryScreen(
-          records = history,
-          maskSensitiveDefault = maskSensitiveDefault,
-          findModel = viewModel::findModelById,
-          onLoadRecord = { record ->
-            viewModel.loadInspection(record)
-            showResultView = false
-            currentTab = AppTab.CHECKLIST
-          },
-          onDeleteRecord = viewModel::deleteInspection,
-          onGoToChecklist = {
-            showResultView = false
-            currentTab = AppTab.CHECKLIST
-          },
-          onMessage = viewModel::showMessage,
-        )
+          AppTab.HISTORY -> HistoryScreen(
+            records = history,
+            maskSensitiveDefault = maskSensitiveDefault,
+            findModel = viewModel::findModelById,
+            onLoadRecord = { record ->
+              viewModel.loadInspection(record)
+              showResultView = false
+              currentTab = AppTab.CHECKLIST
+            },
+            onDeleteRecord = viewModel::deleteInspection,
+            onGoToChecklist = {
+              showResultView = false
+              currentTab = AppTab.CHECKLIST
+            },
+            onMessage = viewModel::showMessage,
+          )
 
-        AppTab.SETTINGS -> SettingsScreen(
-          themeMode = themeMode,
-          maskSensitiveByDefault = maskSensitiveDefault,
-          specsCount = viewModel.specs.size,
-          historyCount = history.size,
-          onSelectTheme = viewModel::setThemeMode,
-          onToggleMaskSensitive = viewModel::setMaskSensitiveByDefault,
-        )
+          AppTab.SETTINGS -> SettingsScreen(
+            language = appLanguage,
+            themeMode = themeMode,
+            maskSensitiveByDefault = maskSensitiveDefault,
+            specsCount = viewModel.specs.size,
+            historyCount = history.size,
+            onSelectLanguage = viewModel::setAppLanguage,
+            onSelectTheme = viewModel::setThemeMode,
+            onToggleMaskSensitive = viewModel::setMaskSensitiveByDefault,
+            onExportBackupJson = viewModel::exportBackupJson,
+            onRestoreBackup = viewModel::restoreFromBackup,
+            onMessage = viewModel::showMessage,
+          )
+        }
       }
     }
   }

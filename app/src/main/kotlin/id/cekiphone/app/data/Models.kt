@@ -3,6 +3,12 @@ package id.cekiphone.app.data
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class AppLanguage(val code: String, val label: String) {
+  INDONESIAN("id", "Bahasa Indonesia"),
+  ENGLISH("en", "English"),
+}
+
+@Serializable
 enum class ThemeMode(val label: String, val description: String) {
   LIGHT("Terang", "Tampilan terang (default)"),
   DARK("Gelap", "Nyaman di ruangan redup"),

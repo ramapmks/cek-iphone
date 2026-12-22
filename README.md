@@ -4,9 +4,14 @@ Aplikasi Android (APK) panduan memeriksa iPhone bekas sebelum membeli, dibangun 
 
 > **Penting:** Aplikasi Android tidak membaca data iPhone secara otomatis. Aplikasi ini berupa panduan cek interaktif: pengguna memeriksa iPhone secara langsung, lalu mengisi hasilnya di aplikasi.
 
-## Fitur (v2.0)
+## Fitur (v2.1)
 
-### A. 5 Menu Utama
+### A. Pembuat, Bahasa & Backup/Restore
+- **Pembuat:** [`ramapmks`](https://github.com/ramapmks) (link profil GitHub & repository tersedia langsung di menu **Setelan > Tentang Aplikasi**).
+- **Bahasa Indonesia & English:** pindah bahasa instan di menu **Setelan**, tersimpan di **DataStore**, berlaku ke seluruh layar dan laporan PDF.
+- **Backup & Restore JSON:** ekspor seluruh riwayat pengecekan & pengaturan ke file JSON lokal, lalu pulihkan dengan opsi **Gabungkan (Merge)** atau **Ganti Semua (Replace)**.
+
+### B. 5 Menu Utama
 1. **Cek iPhone** — pilih model terlebih dahulu, isi data unit/penjual/baterai, lalu isi checklist interaktif + tombol **Lihat Hasil & Ekspor PDF**.
 2. **Data iPhone** — database **55 model** (`iPhone` 2007 sampai `iPhone Duo`) dari file JSON offline dengan pencarian & filter tahun.
 3. **Bandingkan** — bandingkan dua model berdampingan (baris berbeda otomatis disorot).

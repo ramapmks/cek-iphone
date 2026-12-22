@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.cekiphone.app.data.IPhoneSpec
 import id.cekiphone.app.ui.components.PillTag
+import id.cekiphone.app.ui.i18n.AppThemeStrings
 import id.cekiphone.app.ui.theme.AppTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +67,7 @@ fun SpecsScreen(
   specs: List<IPhoneSpec>,
   onSendToCompare: (String) -> Unit,
 ) {
+  val s = AppThemeStrings.current
   var query by remember { mutableStateOf("") }
   var selectedYear by remember { mutableStateOf<Int?>(null) }
   var selectedSpec by remember { mutableStateOf<IPhoneSpec?>(null) }
@@ -115,9 +117,9 @@ fun SpecsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Column {
-          Text(text = "Data iPhone", style = MaterialTheme.typography.titleLarge)
+          Text(text = s.specsTitle, style = MaterialTheme.typography.titleLarge)
           Text(
-            text = "${filtered.size}/${specs.size} model (iPhone 2007 – Duo, offline JSON)",
+            text = s.specsSubtitleFmt(filtered.size, specs.size),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -125,7 +127,7 @@ fun SpecsScreen(
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          placeholder = { Text("Cari model, chip, kode Axxxx, warna...") },
+          placeholder = { Text(s.specsSearchPlaceholder) },
           singleLine = true,
           leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
           trailingIcon = {
@@ -144,7 +146,7 @@ fun SpecsScreen(
             FilterChip(
               selected = selectedYear == null,
               onClick = { selectedYear = null },
-              label = { Text("Semua Tahun") },
+              label = { Text(s.allYears) },
             )
           }
           items(years) { year ->
@@ -180,7 +182,7 @@ fun SpecsScreen(
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "Data yang belum pasti ditandai \"Perlu dicek\". Cocokkan dengan halaman spesifikasi resmi Apple sebelum membeli.",
+            text = s.specsDisclaimer,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
           )
@@ -190,7 +192,7 @@ fun SpecsScreen(
       if (filtered.isEmpty()) {
         item(key = "empty") {
           Text(
-            text = "Tidak ada model yang cocok dengan pencarian atau filter tahun.",
+            text = s.specsEmpty,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
@@ -215,6 +217,7 @@ private fun SpecCard(
   onClick: () -> Unit,
   onCompareClick: () -> Unit,
 ) {
+  val s = AppThemeStrings.current
   val semantic = AppTheme.semantic
   val (catBg, catFg) = when (spec.category) {
     "Pro" -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
@@ -255,7 +258,7 @@ private fun SpecCard(
           )
           if (spec.needsVerification) {
             PillTag(
-              text = "Perlu dicek",
+              text = s.needsCheckBadge,
               containerColor = semantic.warningContainer,
               contentColor = semantic.warning,
             )
@@ -267,7 +270,7 @@ private fun SpecCard(
         ) {
           Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(3.dp))
-          Text("Banding", style = MaterialTheme.typography.labelSmall)
+          Text(s.compareShort, style = MaterialTheme.typography.labelSmall)
         }
       }
 
